@@ -1,0 +1,98 @@
+[
+ {
+  "id": "guest",
+  "name": "Guest",
+  "kin": "hedgehog",
+  "calling": "warden",
+  "abilities": {
+   "brawn": 4,
+   "wits": 2,
+   "heart": 3
+  },
+  "wild": 3,
+  "wildMax": 3,
+  "skills": {
+   "fighter": 3,
+   "pathfinder": 2,
+   "survivalist": 2,
+   "lamplighter": 1
+  },
+  "skillLog": {},
+  "traits": [
+   "Stubborn",
+   "Prickly"
+  ],
+  "belief": "",
+  "goal": "",
+  "instinct": "",
+  "conditions": [],
+  "downed": false,
+  "embers": 0,
+  "resolve": 1,
+  "checks": 0
+ },
+ {
+  "id": "guest",
+  "name": "Guest",
+  "kin": "shrew",
+  "calling": "scout",
+  "abilities": {
+   "brawn": 3,
+   "wits": 4,
+   "heart": 2
+  },
+  "wild": 4,
+  "wildMax": 4,
+  "skills": {
+   "scout": 3,
+   "pathfinder": 3,
+   "hunter": 2,
+   "weatherwise": 1
+  },
+  "skillLog": {},
+  "traits": [
+   "Quick",
+   "Restless"
+  ],
+  "belief": "",
+  "goal": "",
+  "instinct": "",
+  "conditions": [],
+  "downed": false,
+  "embers": 0,
+  "resolve": 1,
+  "checks": 0
+ },
+ {
+  "id": "guest",
+  "name": "Guest",
+  "kin": "vole",
+  "calling": "herbalist",
+  "abilities": {
+   "brawn": 2,
+   "wits": 3,
+   "heart": 4
+  },
+  "wild": 3,
+  "wildMax": 3,
+  "skills": {
+   "healer": 3,
+   "lore": 2,
+   "survivalist": 2,
+   "speaker": 1
+  },
+  "skillLog": {},
+  "traits": [
+   "Gentle",
+   "Burrower"
+  ],
+  "belief": "",
+  "goal": "",
+  "instinct": "",
+  "conditions": [],
+  "downed": false,
+  "embers": 0,
+  "resolve": 1,
+  "checks": 0
+ }
+]

@@ -1,0 +1,98 @@
+[
+ {
+  "id": "bramm",
+  "name": "Bramm",
+  "kin": "hedgehog",
+  "calling": "warden",
+  "abilities": {
+   "brawn": 4,
+   "wits": 2,
+   "heart": 3
+  },
+  "wild": 3,
+  "wildMax": 3,
+  "skills": {
+   "fighter": 3,
+   "pathfinder": 2,
+   "survivalist": 2,
+   "lamplighter": 1
+  },
+  "skillLog": {},
+  "traits": [
+   "Stubborn",
+   "Prickly"
+  ],
+  "belief": "No one walks the roots alone.",
+  "goal": "Bring the medicine to Fernhollow before the frost.",
+  "instinct": "Always step in front of danger.",
+  "conditions": [],
+  "downed": false,
+  "embers": 1,
+  "resolve": 1,
+  "checks": 0
+ },
+ {
+  "id": "pip",
+  "name": "Pip",
+  "kin": "shrew",
+  "calling": "scout",
+  "abilities": {
+   "brawn": 3,
+   "wits": 4,
+   "heart": 2
+  },
+  "wild": 4,
+  "wildMax": 4,
+  "skills": {
+   "scout": 3,
+   "pathfinder": 3,
+   "hunter": 2,
+   "weatherwise": 1
+  },
+  "skillLog": {},
+  "traits": [
+   "Quick",
+   "Restless"
+  ],
+  "belief": "A lantern left dark is a promise broken.",
+  "goal": "Find the source of the dimming lanterns.",
+  "instinct": "Always check the lantern oil before setting out.",
+  "conditions": [],
+  "downed": false,
+  "embers": 1,
+  "resolve": 1,
+  "checks": 0
+ },
+ {
+  "id": "sorrel",
+  "name": "Sorrel",
+  "kin": "vole",
+  "calling": "herbalist",
+  "abilities": {
+   "brawn": 2,
+   "wits": 3,
+   "heart": 4
+  },
+  "wild": 3,
+  "wildMax": 3,
+  "skills": {
+   "healer": 3,
+   "lore": 2,
+   "survivalist": 2,
+   "speaker": 1
+  },
+  "skillLog": {},
+  "traits": [
+   "Gentle",
+   "Burrower"
+  ],
+  "belief": "Every hurt deserves tending, even an enemy's.",
+  "goal": "Bring the medicine to Fernhollow before the frost.",
+  "instinct": "Always check the lantern oil before setting out.",
+  "conditions": [],
+  "downed": false,
+  "embers": 1,
+  "resolve": 1,
+  "checks": 0
+ }
+]

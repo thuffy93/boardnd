@@ -1,0 +1,1752 @@
+{
+ "seed": 5,
+ "botSeed": 1374496526,
+ "steps": [
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "join",
+    "quester": {
+     "id": "bramm",
+     "name": "Bramm",
+     "kin": "hedgehog",
+     "calling": "warden",
+     "abilities": {
+      "brawn": 4,
+      "wits": 2,
+      "heart": 3
+     },
+     "wild": 3,
+     "wildMax": 3,
+     "skills": {
+      "fighter": 3,
+      "pathfinder": 2,
+      "survivalist": 2,
+      "lamplighter": 1
+     },
+     "skillLog": {},
+     "traits": [
+      "Stubborn",
+      "Prickly"
+     ],
+     "belief": "No one walks the roots alone.",
+     "goal": "Bring the medicine to Fernhollow before the frost.",
+     "instinct": "Always step in front of danger.",
+     "conditions": [],
+     "downed": false,
+     "embers": 1,
+     "resolve": 1,
+     "checks": 0
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "join",
+    "quester": {
+     "id": "pip",
+     "name": "Pip",
+     "kin": "shrew",
+     "calling": "scout",
+     "abilities": {
+      "brawn": 3,
+      "wits": 4,
+      "heart": 2
+     },
+     "wild": 4,
+     "wildMax": 4,
+     "skills": {
+      "scout": 3,
+      "pathfinder": 3,
+      "hunter": 2,
+      "weatherwise": 1
+     },
+     "skillLog": {},
+     "traits": [
+      "Quick",
+      "Restless"
+     ],
+     "belief": "A lantern left dark is a promise broken.",
+     "goal": "Find the source of the dimming lanterns.",
+     "instinct": "Always check the lantern oil before setting out.",
+     "conditions": [],
+     "downed": false,
+     "embers": 1,
+     "resolve": 1,
+     "checks": 0
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "sorrel"
+   },
+   "intent": {
+    "type": "join",
+    "quester": {
+     "id": "sorrel",
+     "name": "Sorrel",
+     "kin": "vole",
+     "calling": "herbalist",
+     "abilities": {
+      "brawn": 2,
+      "wits": 3,
+      "heart": 4
+     },
+     "wild": 3,
+     "wildMax": 3,
+     "skills": {
+      "healer": 3,
+      "lore": 2,
+      "survivalist": 2,
+      "speaker": 1
+     },
+     "skillLog": {},
+     "traits": [
+      "Gentle",
+      "Burrower"
+     ],
+     "belief": "Every hurt deserves tending, even an enemy's.",
+     "goal": "Bring the medicine to Fernhollow before the frost.",
+     "instinct": "Always check the lantern oil before setting out.",
+     "conditions": [],
+     "downed": false,
+     "embers": 1,
+     "resolve": 1,
+     "checks": 0
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "startMission",
+    "mission": {
+     "id": "unlit-waystone",
+     "title": "The Unlit Waystone",
+     "brief": "Fever has come to Fernhollow. Carry the willow-bark tincture down the Old Root Road, two days' walk, before the first frost. The lanterns along the road have been going dark, and nobody knows why.",
+     "path": [
+      "storm",
+      "bramble",
+      "stoat",
+      "bridge",
+      "waystone"
+     ],
+     "library": {
+      "storm": {
+       "id": "storm",
+       "kind": "weather",
+       "title": "Autumn Squall",
+       "text": "Wind tears at the lantern hoods and rain turns the road to soup. Read the sky and find shelter before the tincture's wax seal softens.",
+       "ob": 3,
+       "skills": [
+        "weatherwise",
+        "survivalist",
+        "pathfinder"
+       ],
+       "twists": [
+        "flood"
+       ]
+      },
+      "flood": {
+       "id": "flood",
+       "kind": "twist",
+       "title": "The Road Floods",
+       "text": "The squall breaks a beaver-dam upstream. The road is underwater; a narrow ridge of roots is the only way across.",
+       "ob": 3,
+       "skills": [
+        "pathfinder",
+        "scout"
+       ],
+       "twists": []
+      },
+      "bramble": {
+       "id": "bramble",
+       "kind": "wilderness",
+       "title": "The Bramble Tangle",
+       "text": "A thicket has swallowed the next stretch of road. Somewhere inside, the path continues.",
+       "ob": 3,
+       "skills": [
+        "pathfinder",
+        "scout"
+       ],
+       "twists": [
+        "lost"
+       ]
+      },
+      "lost": {
+       "id": "lost",
+       "kind": "twist",
+       "title": "Lost Among the Thorns",
+       "text": "The thicket closes behind the party. Every way looks the same, and something large is breathing nearby.",
+       "ob": 4,
+       "skills": [
+        "scout",
+        "pathfinder",
+        "lore"
+       ],
+       "twists": []
+      },
+      "stoat": {
+       "id": "stoat",
+       "kind": "beast",
+       "title": "Eyes in the Dark",
+       "text": "Two green eyes at the edge of the lantern-light. The stoat has decided the party is supper.",
+       "ob": 0,
+       "skills": [
+        "fighter",
+        "hunter"
+       ],
+       "conflict": {
+        "kind": "fight",
+        "skill": "fighter",
+        "foes": [
+         {
+          "id": "stoat",
+          "name": "Hungry Stoat",
+          "nature": 3,
+          "dispositionBonus": 1,
+          "strongAt": "strike",
+          "weakAt": "feint",
+          "prefers": {
+           "strike": 4,
+           "guard": 1,
+           "feint": 1,
+           "press": 2
+          },
+          "description": "Long, low and starving. It has been following the lantern-light for a mile."
+         }
+        ]
+       },
+       "twists": [
+        "scattered"
+       ]
+      },
+      "scattered": {
+       "id": "scattered",
+       "kind": "twist",
+       "title": "Scattered",
+       "text": "The party flees in three directions. Regroup before nightfall, and hope the tincture didn't break.",
+       "ob": 3,
+       "skills": [
+        "scout",
+        "survivalist",
+        "lamplighter"
+       ],
+       "twists": []
+      },
+      "bridge": {
+       "id": "bridge",
+       "kind": "folk",
+       "title": "The Toll Bridge",
+       "text": "Old Gravel wants a toll no Lamplighter can pay. Talk your way across, or find another way over the ditch.",
+       "ob": 3,
+       "skills": [
+        "speaker",
+        "lore",
+        "crafter"
+       ],
+       "twists": [
+        "detour"
+       ]
+      },
+      "detour": {
+       "id": "detour",
+       "kind": "twist",
+       "title": "The Long Way Round",
+       "text": "Gravel won't budge. The ford is a half-day downstream, and the frost is coming.",
+       "ob": 2,
+       "skills": [
+        "pathfinder",
+        "survivalist"
+       ],
+       "twists": []
+      },
+      "waystone": {
+       "id": "waystone",
+       "kind": "wilderness",
+       "title": "The Unlit Waystone",
+       "text": "The great lantern at the crossroads is dark: its wick is cut, its oil drained. Relight it so the road home stays safe.",
+       "ob": 3,
+       "skills": [
+        "lamplighter",
+        "crafter"
+       ],
+       "twists": [
+        "sabotage"
+       ]
+      },
+      "sabotage": {
+       "id": "sabotage",
+       "kind": "twist",
+       "title": "Not an Accident",
+       "text": "Fresh claw-marks on the lantern housing. Someone is putting out the lights on purpose, and they left tracks.",
+       "ob": 3,
+       "skills": [
+        "scout",
+        "hunter",
+        "lore"
+       ],
+       "twists": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "nextObstacle"
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "declareTest",
+    "decl": {
+     "actorId": "pip",
+     "with": "pathfinder",
+     "tapWild": true,
+     "ember": true
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "offerHelp",
+    "help": {
+     "helperId": "bramm",
+     "with": "pathfinder"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "sorrel"
+   },
+   "intent": {
+    "type": "offerHelp",
+    "help": {
+     "helperId": "sorrel",
+     "with": "survivalist"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "roll"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "nextObstacle"
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "declareTest",
+    "decl": {
+     "actorId": "pip",
+     "with": "pathfinder",
+     "tapWild": true,
+     "ember": false
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "offerHelp",
+    "help": {
+     "helperId": "bramm",
+     "with": "pathfinder"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "roll"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "nextObstacle"
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "engage",
+    "captainId": "bramm"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "script",
+    "side": "foes",
+    "actions": [
+     {
+      "action": "press",
+      "actorId": "stoat"
+     },
+     {
+      "action": "strike",
+      "actorId": "stoat"
+     },
+     {
+      "action": "press",
+      "actorId": "stoat"
+     }
+    ]
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "script",
+    "side": "party",
+    "actions": [
+     {
+      "action": "guard",
+      "actorId": "bramm"
+     },
+     {
+      "action": "press",
+      "actorId": "pip"
+     },
+     {
+      "action": "press",
+      "actorId": "sorrel"
+     }
+    ]
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "script",
+    "side": "foes",
+    "actions": [
+     {
+      "action": "strike",
+      "actorId": "stoat"
+     },
+     {
+      "action": "feint",
+      "actorId": "stoat"
+     },
+     {
+      "action": "strike",
+      "actorId": "stoat"
+     }
+    ]
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "script",
+    "side": "party",
+    "actions": [
+     {
+      "action": "strike",
+      "actorId": "bramm"
+     },
+     {
+      "action": "strike",
+      "actorId": "pip"
+     },
+     {
+      "action": "feint",
+      "actorId": "sorrel"
+     }
+    ]
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "script",
+    "side": "foes",
+    "actions": [
+     {
+      "action": "feint",
+      "actorId": "stoat"
+     },
+     {
+      "action": "press",
+      "actorId": "stoat"
+     },
+     {
+      "action": "guard",
+      "actorId": "stoat"
+     }
+    ]
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "script",
+    "side": "party",
+    "actions": [
+     {
+      "action": "strike",
+      "actorId": "bramm"
+     },
+     {
+      "action": "guard",
+      "actorId": "pip"
+     },
+     {
+      "action": "press",
+      "actorId": "sorrel"
+     }
+    ]
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "assignCondition",
+    "questerId": "bramm",
+    "condition": "hurt"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "nextObstacle"
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "declareTest",
+    "decl": {
+     "actorId": "bramm",
+     "with": "speaker",
+     "tapWild": true,
+     "ember": true
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "sorrel"
+   },
+   "intent": {
+    "type": "offerHelp",
+    "help": {
+     "helperId": "sorrel",
+     "with": "speaker"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "roll"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "nextObstacle"
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "declareTest",
+    "decl": {
+     "actorId": "pip",
+     "with": "lamplighter",
+     "tapWild": true,
+     "ember": false
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "offerHelp",
+    "help": {
+     "helperId": "bramm",
+     "with": "lamplighter"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "roll"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "endKeepersTurn"
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "bramm"
+   },
+   "intent": {
+    "type": "playersTurnAction",
+    "actorId": "bramm",
+    "action": {
+     "kind": "recover",
+     "condition": "hurt",
+     "with": "brawn"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "pip"
+   },
+   "intent": {
+    "type": "playersTurnAction",
+    "actorId": "pip",
+    "action": {
+     "kind": "pursue",
+     "with": "lore",
+     "ob": 2,
+     "note": "works toward their Goal (Find the source of the dimming lanterns.)"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "quester",
+    "id": "sorrel"
+   },
+   "intent": {
+    "type": "playersTurnAction",
+    "actorId": "sorrel",
+    "action": {
+     "kind": "pursue",
+     "with": "lore",
+     "ob": 2,
+     "note": "works toward their Goal (Bring the medicine to Fernhollow before the frost.)"
+    }
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "endPlayersTurn"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "award",
+    "questerId": "bramm",
+    "embers": 1,
+    "reason": "played their Belief"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "award",
+    "questerId": "pip",
+    "embers": 1,
+    "reason": "worked toward their Goal"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "award",
+    "questerId": "sorrel",
+    "embers": 1,
+    "reason": "acted on their Instinct"
+   }
+  },
+  {
+   "sender": {
+    "role": "keeper"
+   },
+   "intent": {
+    "type": "returnHome"
+   }
+  }
+ ],
+ "events": [
+  {
+   "t": "joined",
+   "questerId": "bramm"
+  },
+  {
+   "t": "joined",
+   "questerId": "pip"
+  },
+  {
+   "t": "joined",
+   "questerId": "sorrel"
+  },
+  {
+   "t": "missionStarted",
+   "missionId": "unlit-waystone",
+   "title": "The Unlit Waystone",
+   "brief": "Fever has come to Fernhollow. Carry the willow-bark tincture down the Old Root Road, two days' walk, before the first frost. The lanterns along the road have been going dark, and nobody knows why."
+  },
+  {
+   "t": "phase",
+   "phase": "keepersTurn"
+  },
+  {
+   "t": "obstaclePresented",
+   "obstacleId": "storm"
+  },
+  {
+   "t": "testDeclared",
+   "actorId": "pip",
+   "with": "pathfinder",
+   "obstacleId": "storm"
+  },
+  {
+   "t": "helpOffered",
+   "helperId": "bramm",
+   "with": "pathfinder"
+  },
+  {
+   "t": "helpOffered",
+   "helperId": "sorrel",
+   "with": "survivalist"
+  },
+  {
+   "t": "tested",
+   "actorId": "pip",
+   "with": "pathfinder",
+   "pool": {
+    "parts": [
+     {
+      "label": "pathfinder",
+      "dice": 3
+     },
+     {
+      "label": "help: Bramm",
+      "dice": 1
+     },
+     {
+      "label": "help: Sorrel",
+      "dice": 1
+     },
+     {
+      "label": "wild",
+      "dice": 4
+     }
+    ],
+    "dice": 9,
+    "beginnersLuck": false,
+    "explode": true,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     1,
+     2,
+     3,
+     6,
+     4,
+     3,
+     6,
+     4,
+     1,
+     4,
+     5
+    ],
+    "exploded": 2,
+    "successes": 6
+   },
+   "ob": 3,
+   "passed": true,
+   "context": "obstacle",
+   "purpose": "Autumn Squall"
+  },
+  {
+   "t": "obstacleCleared",
+   "obstacleId": "storm",
+   "how": "Pip passed"
+  },
+  {
+   "t": "obstaclePresented",
+   "obstacleId": "bramble"
+  },
+  {
+   "t": "testDeclared",
+   "actorId": "pip",
+   "with": "pathfinder",
+   "obstacleId": "bramble"
+  },
+  {
+   "t": "helpOffered",
+   "helperId": "bramm",
+   "with": "pathfinder"
+  },
+  {
+   "t": "tested",
+   "actorId": "pip",
+   "with": "pathfinder",
+   "pool": {
+    "parts": [
+     {
+      "label": "pathfinder",
+      "dice": 3
+     },
+     {
+      "label": "help: Bramm",
+      "dice": 1
+     },
+     {
+      "label": "wild",
+      "dice": 4
+     }
+    ],
+    "dice": 8,
+    "beginnersLuck": false,
+    "explode": false,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     4,
+     4,
+     2,
+     4,
+     5,
+     6,
+     6,
+     1
+    ],
+    "exploded": 0,
+    "successes": 6
+   },
+   "ob": 3,
+   "passed": true,
+   "context": "obstacle",
+   "purpose": "The Bramble Tangle"
+  },
+  {
+   "t": "obstacleCleared",
+   "obstacleId": "bramble",
+   "how": "Pip passed"
+  },
+  {
+   "t": "obstaclePresented",
+   "obstacleId": "stoat"
+  },
+  {
+   "t": "conflictStarted",
+   "obstacleId": "stoat",
+   "kind": "fight",
+   "rolls": [
+    {
+     "side": "party",
+     "dice": 3,
+     "roll": {
+      "faces": [
+       6,
+       2,
+       2
+      ],
+      "exploded": 0,
+      "successes": 1
+     },
+     "base": 4,
+     "penalty": 0,
+     "total": 5
+    },
+    {
+     "side": "foes",
+     "dice": 3,
+     "roll": {
+      "faces": [
+       4,
+       2,
+       6
+      ],
+      "exploded": 0,
+      "successes": 2
+     },
+     "base": 4,
+     "penalty": 0,
+     "total": 6
+    }
+   ]
+  },
+  {
+   "t": "scripted",
+   "side": "foes"
+  },
+  {
+   "t": "scripted",
+   "side": "party"
+  },
+  {
+   "t": "volley",
+   "volley": 1,
+   "exchanges": [
+    {
+     "index": 0,
+     "party": {
+      "action": "guard",
+      "actorId": "bramm",
+      "dice": 5,
+      "roll": {
+       "faces": [
+        5,
+        5,
+        3,
+        2,
+        5
+       ],
+       "exploded": 0,
+       "successes": 3
+      }
+     },
+     "foes": {
+      "action": "press",
+      "actorId": "stoat",
+      "dice": 3,
+      "roll": {
+       "faces": [
+        6,
+        1,
+        2
+       ],
+       "exploded": 0,
+       "successes": 1
+      }
+     },
+     "kind": "versus",
+     "winner": "party",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "restore",
+       "amount": 2
+      }
+     ],
+     "dispositions": {
+      "party": 5,
+      "foes": 6
+     }
+    },
+    {
+     "index": 1,
+     "party": {
+      "action": "press",
+      "actorId": "pip",
+      "dice": 4,
+      "roll": {
+       "faces": [
+        5,
+        1,
+        3,
+        5
+       ],
+       "exploded": 0,
+       "successes": 2
+      }
+     },
+     "foes": {
+      "action": "strike",
+      "actorId": "stoat",
+      "dice": 4,
+      "roll": {
+       "faces": [
+        5,
+        2,
+        2,
+        3
+       ],
+       "exploded": 0,
+       "successes": 1
+      }
+     },
+     "kind": "versus",
+     "winner": "party",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "position",
+       "amount": 1
+      }
+     ],
+     "dispositions": {
+      "party": 5,
+      "foes": 6
+     }
+    },
+    {
+     "index": 2,
+     "party": {
+      "action": "press",
+      "actorId": "sorrel",
+      "dice": 4,
+      "roll": {
+       "faces": [
+        4,
+        6,
+        3,
+        5
+       ],
+       "exploded": 0,
+       "successes": 3
+      }
+     },
+     "foes": {
+      "action": "press",
+      "actorId": "stoat",
+      "dice": 3,
+      "roll": {
+       "faces": [
+        3,
+        6,
+        1
+       ],
+       "exploded": 0,
+       "successes": 1
+      }
+     },
+     "kind": "versus",
+     "winner": "party",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "position",
+       "amount": 2
+      }
+     ],
+     "dispositions": {
+      "party": 5,
+      "foes": 6
+     }
+    }
+   ]
+  },
+  {
+   "t": "scripted",
+   "side": "foes"
+  },
+  {
+   "t": "scripted",
+   "side": "party"
+  },
+  {
+   "t": "volley",
+   "volley": 2,
+   "exchanges": [
+    {
+     "index": 0,
+     "party": {
+      "action": "strike",
+      "actorId": "bramm",
+      "dice": 7,
+      "roll": {
+       "faces": [
+        6,
+        3,
+        5,
+        3,
+        2,
+        3,
+        5
+       ],
+       "exploded": 0,
+       "successes": 3
+      }
+     },
+     "foes": {
+      "action": "strike",
+      "actorId": "stoat",
+      "dice": 4,
+      "roll": {
+       "faces": [
+        3,
+        4,
+        2,
+        1
+       ],
+       "exploded": 0,
+       "successes": 1
+      }
+     },
+     "kind": "independent",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "attack",
+       "amount": 3
+      },
+      {
+       "side": "foes",
+       "effect": "attack",
+       "amount": 1
+      }
+     ],
+     "dispositions": {
+      "party": 4,
+      "foes": 3
+     }
+    },
+    {
+     "index": 1,
+     "party": {
+      "action": "strike",
+      "actorId": "pip",
+      "dice": 4,
+      "roll": {
+       "faces": [
+        1,
+        4,
+        3,
+        1
+       ],
+       "exploded": 0,
+       "successes": 1
+      }
+     },
+     "foes": {
+      "action": "feint",
+      "actorId": "stoat",
+      "dice": 2,
+      "roll": {
+       "faces": [
+        3,
+        3
+       ],
+       "exploded": 0,
+       "successes": 0
+      }
+     },
+     "kind": "independent",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "attack",
+       "amount": 1
+      },
+      {
+       "side": "foes",
+       "effect": "none",
+       "amount": 0
+      }
+     ],
+     "dispositions": {
+      "party": 4,
+      "foes": 2
+     }
+    },
+    {
+     "index": 2,
+     "party": {
+      "action": "feint",
+      "actorId": "sorrel",
+      "dice": 3,
+      "roll": {
+       "faces": [
+        6,
+        6,
+        3
+       ],
+       "exploded": 0,
+       "successes": 2
+      }
+     },
+     "foes": {
+      "action": "strike",
+      "actorId": "stoat",
+      "dice": 4,
+      "roll": {
+       "faces": [
+        3,
+        2,
+        4,
+        3
+       ],
+       "exploded": 0,
+       "successes": 1
+      }
+     },
+     "kind": "independent",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "none",
+       "amount": 0
+      },
+      {
+       "side": "foes",
+       "effect": "attack",
+       "amount": 1
+      }
+     ],
+     "dispositions": {
+      "party": 3,
+      "foes": 2
+     }
+    }
+   ]
+  },
+  {
+   "t": "scripted",
+   "side": "foes"
+  },
+  {
+   "t": "scripted",
+   "side": "party"
+  },
+  {
+   "t": "volley",
+   "volley": 3,
+   "exchanges": [
+    {
+     "index": 0,
+     "party": {
+      "action": "strike",
+      "actorId": "bramm",
+      "dice": 5,
+      "roll": {
+       "faces": [
+        5,
+        6,
+        4,
+        4,
+        5
+       ],
+       "exploded": 0,
+       "successes": 5
+      }
+     },
+     "foes": {
+      "action": "feint",
+      "actorId": "stoat",
+      "dice": 2,
+      "roll": {
+       "faces": [
+        4,
+        4
+       ],
+       "exploded": 0,
+       "successes": 2
+      }
+     },
+     "kind": "independent",
+     "changes": [
+      {
+       "side": "party",
+       "effect": "attack",
+       "amount": 5
+      },
+      {
+       "side": "foes",
+       "effect": "none",
+       "amount": 0
+      }
+     ],
+     "dispositions": {
+      "party": 3,
+      "foes": 0
+     }
+    }
+   ]
+  },
+  {
+   "t": "conflictEnded",
+   "result": {
+    "winner": "party",
+    "compromise": "minor"
+   }
+  },
+  {
+   "t": "obstacleCleared",
+   "obstacleId": "stoat",
+   "how": "the Questers won the conflict"
+  },
+  {
+   "t": "compromiseOwed",
+   "count": 1
+  },
+  {
+   "t": "conditionGained",
+   "questerId": "bramm",
+   "condition": "hurt",
+   "result": "added"
+  },
+  {
+   "t": "obstaclePresented",
+   "obstacleId": "bridge"
+  },
+  {
+   "t": "testDeclared",
+   "actorId": "bramm",
+   "with": "speaker",
+   "obstacleId": "bridge"
+  },
+  {
+   "t": "helpOffered",
+   "helperId": "sorrel",
+   "with": "speaker"
+  },
+  {
+   "t": "tested",
+   "actorId": "bramm",
+   "with": "speaker",
+   "pool": {
+    "parts": [
+     {
+      "label": "beginner's luck (heart/2)",
+      "dice": 2
+     },
+     {
+      "label": "help: Sorrel",
+      "dice": 1
+     },
+     {
+      "label": "wild",
+      "dice": 3
+     }
+    ],
+    "dice": 6,
+    "beginnersLuck": true,
+    "explode": true,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     2,
+     6,
+     2,
+     4,
+     6,
+     4,
+     4,
+     4
+    ],
+    "exploded": 2,
+    "successes": 6
+   },
+   "ob": 3,
+   "passed": true,
+   "context": "obstacle",
+   "purpose": "The Toll Bridge"
+  },
+  {
+   "t": "obstacleCleared",
+   "obstacleId": "bridge",
+   "how": "Bramm passed"
+  },
+  {
+   "t": "obstaclePresented",
+   "obstacleId": "waystone"
+  },
+  {
+   "t": "testDeclared",
+   "actorId": "pip",
+   "with": "lamplighter",
+   "obstacleId": "waystone"
+  },
+  {
+   "t": "helpOffered",
+   "helperId": "bramm",
+   "with": "lamplighter"
+  },
+  {
+   "t": "tested",
+   "actorId": "pip",
+   "with": "lamplighter",
+   "pool": {
+    "parts": [
+     {
+      "label": "beginner's luck (wits/2)",
+      "dice": 2
+     },
+     {
+      "label": "help: Bramm",
+      "dice": 1
+     },
+     {
+      "label": "wild",
+      "dice": 4
+     }
+    ],
+    "dice": 7,
+    "beginnersLuck": true,
+    "explode": false,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     3,
+     6,
+     1,
+     5,
+     4,
+     2,
+     3
+    ],
+    "exploded": 0,
+    "successes": 3
+   },
+   "ob": 3,
+   "passed": true,
+   "context": "obstacle",
+   "purpose": "The Unlit Waystone"
+  },
+  {
+   "t": "obstacleCleared",
+   "obstacleId": "waystone",
+   "how": "Pip passed"
+  },
+  {
+   "t": "phase",
+   "phase": "playersTurn"
+  },
+  {
+   "t": "tested",
+   "actorId": "bramm",
+   "with": "brawn",
+   "pool": {
+    "parts": [
+     {
+      "label": "brawn",
+      "dice": 4
+     },
+     {
+      "label": "hurt",
+      "dice": -1
+     }
+    ],
+    "dice": 3,
+    "beginnersLuck": false,
+    "explode": false,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     1,
+     1,
+     4
+    ],
+    "exploded": 0,
+    "successes": 1
+   },
+   "ob": 3,
+   "passed": false,
+   "context": "playersTurn",
+   "purpose": "recover from hurt"
+  },
+  {
+   "t": "tested",
+   "actorId": "pip",
+   "with": "lore",
+   "pool": {
+    "parts": [
+     {
+      "label": "beginner's luck (wits/2)",
+      "dice": 2
+     }
+    ],
+    "dice": 2,
+    "beginnersLuck": true,
+    "explode": false,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     1,
+     2
+    ],
+    "exploded": 0,
+    "successes": 0
+   },
+   "ob": 2,
+   "passed": false,
+   "context": "playersTurn",
+   "purpose": "works toward their Goal (Find the source of the dimming lanterns.)"
+  },
+  {
+   "t": "tested",
+   "actorId": "sorrel",
+   "with": "lore",
+   "pool": {
+    "parts": [
+     {
+      "label": "lore",
+      "dice": 2
+     }
+    ],
+    "dice": 2,
+    "beginnersLuck": false,
+    "explode": false,
+    "problems": []
+   },
+   "roll": {
+    "faces": [
+     2,
+     2
+    ],
+    "exploded": 0,
+    "successes": 0
+   },
+   "ob": 2,
+   "passed": false,
+   "context": "playersTurn",
+   "purpose": "works toward their Goal (Bring the medicine to Fernhollow before the frost.)"
+  },
+  {
+   "t": "phase",
+   "phase": "debrief"
+  },
+  {
+   "t": "awarded",
+   "questerId": "bramm",
+   "embers": 1,
+   "resolve": 0,
+   "reason": "played their Belief"
+  },
+  {
+   "t": "awarded",
+   "questerId": "pip",
+   "embers": 1,
+   "resolve": 0,
+   "reason": "worked toward their Goal"
+  },
+  {
+   "t": "awarded",
+   "questerId": "sorrel",
+   "embers": 1,
+   "resolve": 0,
+   "reason": "acted on their Instinct"
+  },
+  {
+   "t": "phase",
+   "phase": "lobby"
+  }
+ ],
+ "questers": {
+  "bramm": {
+   "id": "bramm",
+   "name": "Bramm",
+   "kin": "hedgehog",
+   "calling": "warden",
+   "abilities": {
+    "brawn": 4,
+    "wits": 2,
+    "heart": 3
+   },
+   "wild": 3,
+   "wildMax": 3,
+   "skills": {
+    "fighter": 3,
+    "pathfinder": 2,
+    "survivalist": 2,
+    "lamplighter": 1
+   },
+   "skillLog": {
+    "speaker": {
+     "passes": 1,
+     "fails": 0
+    }
+   },
+   "traits": [
+    "Stubborn",
+    "Prickly"
+   ],
+   "belief": "No one walks the roots alone.",
+   "goal": "Bring the medicine to Fernhollow before the frost.",
+   "instinct": "Always step in front of danger.",
+   "conditions": [
+    "hurt"
+   ],
+   "downed": false,
+   "embers": 1,
+   "resolve": 1,
+   "checks": 0
+  },
+  "pip": {
+   "id": "pip",
+   "name": "Pip",
+   "kin": "shrew",
+   "calling": "scout",
+   "abilities": {
+    "brawn": 3,
+    "wits": 4,
+    "heart": 2
+   },
+   "wild": 4,
+   "wildMax": 4,
+   "skills": {
+    "scout": 3,
+    "pathfinder": 3,
+    "hunter": 2,
+    "weatherwise": 1
+   },
+   "skillLog": {
+    "pathfinder": {
+     "passes": 2,
+     "fails": 0
+    },
+    "lamplighter": {
+     "passes": 1,
+     "fails": 0
+    },
+    "lore": {
+     "passes": 0,
+     "fails": 1
+    }
+   },
+   "traits": [
+    "Quick",
+    "Restless"
+   ],
+   "belief": "A lantern left dark is a promise broken.",
+   "goal": "Find the source of the dimming lanterns.",
+   "instinct": "Always check the lantern oil before setting out.",
+   "conditions": [],
+   "downed": false,
+   "embers": 1,
+   "resolve": 1,
+   "checks": 0
+  },
+  "sorrel": {
+   "id": "sorrel",
+   "name": "Sorrel",
+   "kin": "vole",
+   "calling": "herbalist",
+   "abilities": {
+    "brawn": 2,
+    "wits": 3,
+    "heart": 4
+   },
+   "wild": 3,
+   "wildMax": 3,
+   "skills": {
+    "healer": 3,
+    "lore": 2,
+    "survivalist": 2,
+    "speaker": 1
+   },
+   "skillLog": {
+    "lore": {
+     "passes": 0,
+     "fails": 1
+    }
+   },
+   "traits": [
+    "Gentle",
+    "Burrower"
+   ],
+   "belief": "Every hurt deserves tending, even an enemy's.",
+   "goal": "Bring the medicine to Fernhollow before the frost.",
+   "instinct": "Always check the lantern oil before setting out.",
+   "conditions": [],
+   "downed": false,
+   "embers": 2,
+   "resolve": 1,
+   "checks": 0
+  }
+ },
+ "rng": 304553390
+}

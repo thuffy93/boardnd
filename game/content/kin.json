@@ -1,0 +1,27 @@
+{
+ "hedgehog": {
+  "wild": 3,
+  "trait": "Prickly",
+  "blurb": "Curls up, digs in, does not budge."
+ },
+ "shrew": {
+  "wild": 4,
+  "trait": "Restless",
+  "blurb": "Always hungry, always moving."
+ },
+ "vole": {
+  "wild": 3,
+  "trait": "Burrower",
+  "blurb": "At home under the grass."
+ },
+ "toad": {
+  "wild": 2,
+  "trait": "Patient",
+  "blurb": "Waits out the storm, then the enemy."
+ },
+ "newt": {
+  "wild": 3,
+  "trait": "Slippery",
+  "blurb": "Hard to hold, harder to find."
+ }
+}
