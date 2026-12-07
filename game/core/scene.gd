@@ -9,7 +9,7 @@ extends RefCounted
 ## player's screen follows them. Speech waits on the owner's page press, like
 ## Homeland's shared scenes, or moves on by itself after 30 seconds a page.
 ##
-## Commands (a list of dicts, see ValeDef.SCENES):
+## Commands (a list of dicts, see WorldDef.SCENES):
 ##   {say: who, text}      who = creature id or "$lead"; text may hold markup
 ##   {wait: ticks}
 ##   {camera: who|[x,z]|"reset", ticks}
@@ -23,9 +23,9 @@ const PAGE_DEBOUNCE := 10
 
 
 static func start(z: Dictionary, owner: String, scene_id: String, lead: String) -> Array:
-	if z.scenes.has(owner) or not ValeDef.SCENES.has(scene_id):
+	if z.scenes.has(owner) or not WorldDef.SCENES.has(scene_id):
 		return []
-	z.scenes[owner] = {"id": scene_id, "lead": lead, "stack": [[ValeDef.SCENES[scene_id], 0]], "wait": 0, "say": false, "up": 0}
+	z.scenes[owner] = {"id": scene_id, "lead": lead, "stack": [[WorldDef.SCENES[scene_id], 0]], "wait": 0, "say": false, "up": 0}
 	var events: Array = [{"t": "sceneStart", "owner": owner, "scene": scene_id}]
 	events.append_array(step(z, owner))
 	return events
@@ -134,7 +134,7 @@ static func step(z: Dictionary, owner: String) -> Array:
 			if lead != null:
 				events.append_array(Zone._ops(z, lead, cmd.ops))
 		elif cmd.has("if"):
-			var branch: Array = cmd.get("then", []) if Vale.holds(z.vale, cmd.if) else cmd.get("else", [])
+			var branch: Array = cmd.get("then", []) if WorldState.holds(z.world, cmd.if) else cmd.get("else", [])
 			sc.stack.append([branch, 0])
 	z.scenes.erase(owner)
 	if fast:

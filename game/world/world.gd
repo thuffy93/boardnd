@@ -4,14 +4,13 @@ extends Node3D
 ## what the host (Game) reports. It never decides an outcome. It reports
 ## positions and sends requests, exactly as a networked console would.
 ##
-## The Vale is many places (ValeDef.MAPS) joined by exits. Walk into an exit
+## The world is many places (WorldDef.MAPS) joined by exits. Walk into an exit
 ## and the host sends the party on; the screen fades, the next place is
 ## built, and the area's name comes up, as in Homeland.
 
 const FOLLOW_SPACING := 5
-const WIND_PUSH := Vector3(-0.8, 0, 3.4)  # gusts shove you back the way you came
-const ACT_LABELS := {"revive": "Helping up...", "search": "Working...", "relight": "Relighting...", "flee": "Backing off...",
-	"mend": "Mending...", "give": "..."}
+const ACT_LABELS := {"revive": "Helping up...", "use": "Working...", "flee": "Backing off...",
+	"heal": "Healing...", "raise": "Raising...", "fire": "Casting...", "blaze": "Casting...", "lull": "Casting..."}
 ## Where each Quester stands in a fight, relative to the foe (party order).
 const FLOAT_RANGE := 40.0
 const FIGHT_SLOTS := [Vector2(0, 2.5), Vector2(2.0, 1.4), Vector2(-2.0, 1.4)]
@@ -38,6 +37,7 @@ var _scene := false  # a scene of ours is running: the controls page it on
 var _scene_music: Array = []
 var _scene_press := 0.0
 var commands: Commands
+var _ring_for := ""  # tapped something out of reach: walk up, then open its ring
 
 
 func _ready() -> void:
@@ -50,7 +50,6 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.talk_chosen.connect(func(choice): Game.request(controlled, {"type": "talk", "choice": choice}))
-	hud.camp_done.connect(func(choices): Game.request(controlled, {"type": "sleep", "choices": choices}))
 	hud.touch_action.connect(_on_touch)
 	hud.balloon.paged.connect(_on_paged)
 	commands = Commands.make(self)
@@ -66,18 +65,18 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var join := ""
 	var pname := "Wren"
-	var calling := "scout"
+	var cls := "scout"
 	for a in args:
 		if a.begins_with("--join="):
 			join = a.get_slice("=", 1)
 		elif a.begins_with("--name="):
 			pname = a.get_slice("=", 1)
-		elif a.begins_with("--calling="):
-			calling = a.get_slice("=", 1)
+		elif a.begins_with("--class="):
+			cls = a.get_slice("=", 1)
 	if Game.autoplay:
 		_begin(true, args.has("--host"))
 	elif join != "":
-		_on_title("join", {"address": join, "name": pname, "calling": calling})
+		_on_title("join", {"address": join, "name": pname, "class": cls})
 	elif args.has("--host"):
 		_begin(not Game.has_save(), true)
 	else:
@@ -90,28 +89,28 @@ func _on_title(action: String, data: Dictionary) -> void:
 		"continue":
 			_begin(false, false)
 		"new":
-			_begin(true, false)
+			_begin(true, false, data.get("class", "fighter"), data.get("name", ""))
 		"host":
-			_begin(not Game.has_save(), true)
+			_begin(not Game.has_save(), true, data.get("class", "fighter"), data.get("name", ""))
 		"join":
 			_clear_walkers()
 			hud.clear_feed()
-			if Game.join(data.address, data.name, data.calling) != OK:
+			if Game.join(data.address, data.name, data.get("class", "fighter")) != OK:
 				hud.show_title(Game.has_save())
 				hud.toast("Couldn't reach %s." % data.address)
 
 
 ## Starts or continues a world on this console.
-func _begin(fresh: bool, listen: bool) -> void:
+func _begin(fresh: bool, listen: bool, cls := "fighter", char_name := "") -> void:
 	_clear_walkers()
 	hud.close_all()
 	hud.clear_feed()
-	Game.start_world(fresh, listen)
+	Game.start_world(fresh, listen, -1, cls, char_name)
 	if fresh:
-		hud.log_line("[b]Day 1. The Waystone has gone dark, and the Festival of Lamps is in seven days.[/b]")
-		hud.log_line("Talk to people in the Hollow. Press M for your journal.")
+		hud.log_line("[b]A new world.[/b]")
+		hud.log_line("Talk to people in town. Press M for your journal.")
 	else:
-		hud.log_line("[b]Back in the Vale: day %d.[/b]" % Game.vale.get("day", 1))
+		hud.log_line("[b]Back in the world.[/b]")
 
 
 func _clear_walkers() -> void:
@@ -160,7 +159,7 @@ func _enter_map() -> void:
 	engage = ""
 	_exit_armed = false
 	camera.fight_zoom(false)
-	hud.set_place(z.def.name, Game.vale)
+	hud.set_place(z.def.name, Game.story)
 	hud.area_banner(z.def.name)
 	_refresh_ui()
 
@@ -180,7 +179,16 @@ func _physics_process(delta: float) -> void:
 	_update_music(z, me)
 	if dir != Vector3.ZERO:
 		engage = ""
+		_ring_for = ""
 	_drive_engage(z, me)
+	_walk_to_ring(z, me)
+	# The fight ring is up for exactly as long as the fight.
+	if Zone.bound(me) and not _scene and not hud.level_window_open() \
+			and not (hud.panel_open() and not hud.menus.is_open()):
+		commands.fight_ring()
+	elif not Zone.bound(me) and commands.fight_ring_open():
+		commands.close_fight_ring()
+	commands.update_fight_ring()
 
 	for id in walkers:
 		var w: Walker = walkers[id]
@@ -195,10 +203,6 @@ func _physics_process(delta: float) -> void:
 		w.set_downed(c.state == "downed")
 		w.set_guard(c.steady)
 		w.set_status(ACT_LABELS.get(c.act.get("kind", ""), "") if c.state == "act" else "")
-		var push := Vector3.ZERO
-		var ground := Vector2(w.global_position.x, w.global_position.z)
-		if z.gust == "gust" and Zone.in_storm(z, ground) and not Zone.sheltered(z, ground):
-			push = WIND_PUSH
 		if id == controlled:
 			if Zone.bound(c):
 				_hold_fight_slot(z, w, c)
@@ -206,10 +210,10 @@ func _physics_process(delta: float) -> void:
 					_fight_ai(delta, z, w, c)
 				w.step(delta, Vector3.ZERO)
 			else:
-				w.step(delta, dir, push)
+				w.step(delta, dir)
 		else:
 			_companion(delta, z, w, c)
-			w.step(delta, Vector3.ZERO, push)
+			w.step(delta, Vector3.ZERO)
 		Game.request(id, {"type": "move", "x": w.global_position.x, "z": w.global_position.z, "fx": w.facing.x, "fz": w.facing.z})
 
 	var lead: Walker = walkers[controlled]
@@ -220,6 +224,9 @@ func _physics_process(delta: float) -> void:
 
 	camera.target = lead
 	scenery.set_palette(scenery.palette_at(z, me.pos))
+	# Underground, POW drains as you walk: keep the cards current.
+	if z.def.get("dungeon", false) and Engine.get_physics_frames() % 10 == 0:
+		_refresh_ui()
 	_sync_creatures(delta, z)
 	_update_prompt(z, me)
 	# Walk into a way out and the party goes on.
@@ -240,91 +247,117 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _scene:
 		# Our scene: a press pages it on; Esc skips it (the story still happens).
-		if event.is_action_pressed("interact") or event.is_action_pressed("attack") or \
+		if event.is_action_pressed("interact") or \
 				(event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 			hud.balloon.press()
 		elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_scene_request({"type": "skip"})
 		return
 	if event.is_action_pressed("journal"):
-		hud.toggle_journal(Game.vale)
+		hud.toggle_journal(Game.story)
 		return
-	if _busy:
+	if _busy or hud.level_window_open():
 		return
-	if (event.is_action_pressed("menu") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT)) \
-			and not hud.panel_open() and not hud.level_window_open():
+	if hud.panel_open():
+		return
+	# Everything you do goes through a ring: the act button opens one on
+	# whatever is in front of you, the menu button your own.
+	if event.is_action_pressed("menu") or (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT):
 		commands.open_ring()
 		return
-	if hud.menus.is_open():
+	if event.is_action_pressed("interact"):
+		_ring_for = ""
+		commands.act()
 		return
-	if event.is_action_pressed("attack"):
-		_attack()
-	elif event.is_action_pressed("interact"):
-		_interact()
-	elif event.is_action_pressed("switch"):
+	if event.is_action_pressed("switch"):
 		_switch()
-	elif event.is_action_pressed("guard"):
-		_guard()
-	elif event.is_action_pressed("technique"):
-		_technique()
-	elif event.is_action_pressed("flee"):
-		Game.request(controlled, {"type": "flee"})
+		return
 	var pos: Variant = null
+	var tap := false
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		pos = event.position
+		tap = true
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		pos = event.position
 	elif event is InputEventScreenTouch and event.pressed:
 		pos = event.position
-	if pos == null or controlled == "" or hud.panel_open():
+		tap = true
+	if pos == null or controlled == "":
 		return
 	var hit: Variant = Plane(Vector3.UP, 0).intersects_ray(camera.project_ray_origin(pos), camera.project_ray_normal(pos))
 	if hit == null:
 		return
-	# Tapping a foe (or an obstacle) means "go get it".
 	var p := Vector2(hit.x, hit.z)
 	engage = ""
+	_ring_for = ""
+	if tap:
+		# Tapping someone or something: walk up to it and open its ring.
+		var picked := _picked_at(p)
+		if picked == controlled:
+			commands.act()
+			return
+		if picked != "":
+			_ring_for = picked
+			return
+	walkers[controlled].target = hit
+
+
+## The creature drawn under a tap, if any.
+func _picked_at(p: Vector2) -> String:
+	var best := ""
+	var best_d := INF
 	for c in Game.zone.creatures.values():
-		var foe: bool = c.kind == "monster" or (c.has("thing") and c.thing.kind == "obstacle")
-		if foe and Zone.alive(c) and p.distance_to(c.pos) < (1.6 if c.kind == "monster" else 2.6):
-			engage = c.id
-	if engage == "":
-		walkers[controlled].target = hit
+		if c.get("state", "") == "gone" or (c.kind == "monster" and not Zone.alive(c)):
+			continue
+		var r := 1.1
+		if c.kind == "monster":
+			r = 1.6
+		elif c.has("thing"):
+			r = 2.6 if c.thing.kind == "obstacle" else 1.8
+		var d: float = p.distance_to(c.pos)
+		if d < r and d < best_d:
+			best = c.id
+			best_d = d
+	return best
+
+
+## Walks toward what was tapped; once it's in reach, opens its ring.
+func _walk_to_ring(z: Dictionary, me: Dictionary) -> void:
+	if _ring_for == "":
+		return
+	var t = z.creatures.get(_ring_for)
+	if t == null or t.get("state", "") == "gone" or Zone.bound(me) or hud.panel_open():
+		_ring_for = ""
+		return
+	var reach := Commands.FRIEND_REACH
+	if t.kind == "monster":
+		reach = Commands.FOE_REACH
+	elif t.has("thing"):
+		reach = float(t.thing.get("reach", Zone.INTERACT_RANGE)) + (0.5 if t.thing.kind == "obstacle" else 0.0)
+	elif t.state == "downed":
+		reach = Zone.INTERACT_RANGE
+	if me.pos.distance_to(t.pos) <= reach - 0.3:
+		walkers[controlled].target = null
+		walkers[controlled].face(Vector3(t.pos.x - me.pos.x, 0, t.pos.y - me.pos.y))
+		var id := _ring_for
+		_ring_for = ""
+		commands.act_on(id)
+	else:
+		walkers[controlled].target = Vector3(t.pos.x, 0, t.pos.y)
 
 
 func _on_touch(action: String, pressed: bool) -> void:
-	if not pressed:
+	if not pressed or hud.panel_open():
 		return
 	match action:
-		"attack":
-			_attack()
 		"act":
-			_interact()
+			commands.act()
+		"menu":
+			commands.open_ring()
 		"switch":
 			_switch()
-		"guard":
-			_guard()
-		"technique":
-			_technique()
-		"flee":
-			Game.request(controlled, {"type": "flee"})
 		"journal":
-			hud.toggle_journal(Game.vale)
-
-
-func _attack() -> void:
-	if not hud.panel_open():
-		Game.request(controlled, {"type": "attack"})
-
-
-func _guard() -> void:
-	if not hud.panel_open():
-		Game.request(controlled, {"type": "guard"})
-
-
-func _technique() -> void:
-	if not hud.panel_open():
-		Game.request(controlled, {"type": "technique"})
+			hud.toggle_journal(Game.story)
 
 
 ## Another player's Quester: shown where their console says it is.
@@ -404,12 +437,19 @@ func _companion(delta: float, z: Dictionary, w: Walker, c: Dictionary) -> void:
 		return
 	var here := Vector2(w.global_position.x, w.global_position.z)
 
-	# Help a friend up (mid-fight that's a turn too, and can be answered).
-	if not Zone.has(c, "angry"):
+	# Help a friend up (mid-fight that's a turn too, and can be answered):
+	# by technique if it knows one and has the POW, else by hand.
+	if true:
 		for id in z.order:
 			var d: Dictionary = z.creatures[id]
 			if d.state != "downed" or id == c.id or here.distance_to(d.pos) > 12.0:
 				continue
+			var raise := Zone.technique(c, "raise")
+			if not raise.is_empty() and int(c.pow) >= int(raise.pow) and here.distance_to(d.pos) <= Zone.SUPPORT_RANGE:
+				if Zone.can_act(c) and _ai_cooldown[c.id] <= 0.0:
+					_ai_cooldown[c.id] = 0.5
+					Game.request(c.id, {"type": "technique", "tech": "raise", "target": id})
+				return
 			if here.distance_to(d.pos) > 1.3:
 				w.target = Vector3(d.pos.x, 0, d.pos.y)
 			elif Zone.can_act(c) and _ai_cooldown[c.id] <= 0.0:
@@ -452,25 +492,49 @@ func _fight_ai(_delta: float, z: Dictionary, _w: Walker, c: Dictionary) -> void:
 			var mv: Dictionary = Zone.stats(foe).moves[foe.act.move]
 			if int(mv.windup) - int(foe.t) <= plan:
 				_parry_plan[c.id] = -1
-				Game.request(c.id, {"type": "guard"})
+				_fight_press(c.id, {"type": "guard"})
 		return
 	if c.state == "act" and c.act.has("beat") and not c.act.get("pressed", false):
 		if c.t >= int(c.act.beat[0]) + 2:
-			Game.request(c.id, {"type": "attack"})
+			_fight_press(c.id, {"type": "attack"})
 		return
 	if not Zone.can_act(c) or _ai_cooldown.get(c.id, 0.0) > 0.0:
 		return
 	_ai_cooldown[c.id] = randf_range(0.5, 1.1)
-	var tech := Zone.technique(c)
 	var hurt_friend := Zone.standing_party(z).any(func(q): return float(q.hp) / q.hpMax < 0.5)
-	if tech.get("id", "") == "mend" and int(c.wild) > 0 and hurt_friend:
-		Game.request(c.id, {"type": "technique"})
-	elif tech.get("id", "") in ["double", "feint"] and int(c.wild) > 0 and randf() < 0.35:
-		Game.request(c.id, {"type": "technique"})
+	var heal := Zone.technique(c, "heal")
+	var attacks: Array = c.get("techs", []).filter(func(t):
+		var d: Dictionary = WorldDef.TECHNIQUES[t]
+		return not d.get("support", false) and int(c.pow) >= int(d.pow))
+	if not heal.is_empty() and int(c.pow) >= int(heal.pow) and hurt_friend:
+		_fight_press(c.id, {"type": "technique", "tech": "heal"})
+	elif not attacks.is_empty() and randf() < 0.4:
+		_fight_press(c.id, {"type": "technique", "tech": attacks[randi() % attacks.size()]})
 	elif float(c.hp) / c.hpMax < 0.3 and randf() < 0.5:
-		Game.request(c.id, {"type": "guard"})
+		_fight_press(c.id, {"type": "guard"})
 	else:
-		Game.request(c.id, {"type": "attack"})
+		_fight_press(c.id, {"type": "attack"})
+
+
+## The fight AI's "button press". For the character you control (autoplay),
+## it goes through the fight ring exactly as a player's would.
+func _fight_press(id: String, req: Dictionary) -> void:
+	if id != controlled or not commands.fight_ring_open() or hud.menus.top() != commands._fight_ring:
+		Game.request(id, req)
+		return
+	var ring: RingMenu = commands._fight_ring
+	if req.type == "technique":
+		ring.focus("techniques")
+		ring.menu_input("ok")
+		var sub = hud.menus.top()
+		if sub is RingMenu and sub != ring:
+			sub.focus(req.tech)
+			sub.menu_input("ok")
+			if hud.menus.top() == sub:
+				hud.menus.pop()
+		return
+	ring.focus(req.type)
+	ring.menu_input("ok")
 
 
 ## When a blow winds up on an AI-driven Quester, decide when it will guard.
@@ -542,8 +606,7 @@ func _on_events(evs: Array) -> void:
 					walkers[e.id].puppet.flash(Color("7cc47f"), 0.5)
 			"acting":
 				if walkers.has(e.id):
-					walkers[e.id].play({"revive": "Interact", "search": "PickUp", "relight": "Interact", "give": "Interact",
-						"flee": "Dodge_Backward"}.get(e.kind, "Interact"))
+					walkers[e.id].play({"revive": "Interact", "use": "Interact", "flee": "Dodge_Backward"}.get(e.kind, "Interact"))
 			"hit":
 				refresh = true
 				Sound.sfx("guard" if e.guarded else ("crit" if e.crit else "hit"), _volume_at(e.id))
@@ -581,14 +644,23 @@ func _on_events(evs: Array) -> void:
 				if Game.mine.has(e.target) and (e.target != controlled or Game.autoplay):
 					_plan_parry(e.target, int(e.window))
 			"aggro":
-				hud.banner("%s stirs!" % z.creatures[e.id].name, UiKit.BAD)
 				var p = _site.get(e.id)
-				if p is Puppet:
-					p.release("Skeletons_Awaken_Floor" if p.anim.has_animation("Skeletons_Awaken_Floor") else "")
-					_eyes(e.id, 0.7)
+				if e.get("from", "lurk") == "lurk":
+					hud.banner("%s stirs!" % z.creatures[e.id].name, UiKit.BAD)
+					if p is Puppet:
+						p.release("Skeletons_Awaken_Floor" if p.anim.has_animation("Skeletons_Awaken_Floor") else "")
+				elif e.get("why", "") == "noticed" and _near_me(e.id):
+					hud.banner("%s spots you!" % z.creatures[e.id].name, UiKit.BAD)
+				_eyes(e.id, 0.7)
+			"callAllies":
+				if _near_me(e.id):
+					hud.banner("%s calls for help!" % z.creatures[e.id].name, UiKit.BAD)
+				_puppet_do(e.id, "Cheer")
+			"giveUp":
+				_eyes(e.id, 0.25)
 			"settle":
 				var p = _site.get(e.id)
-				if p is Puppet and p.anim.has_animation("Skeletons_Inactive_Floor_Pose"):
+				if e.get("mode", "lurk") == "lurk" and p is Puppet and p.anim.has_animation("Skeletons_Inactive_Floor_Pose"):
 					p.position = Vector3(z.creatures[e.id].pos.x, 0, z.creatures[e.id].pos.y)
 					p.hold("Skeletons_Inactive_Floor_Pose")
 					_eyes(e.id, 0.0)
@@ -596,8 +668,13 @@ func _on_events(evs: Array) -> void:
 				var old = _site.get(e.id)
 				if is_instance_valid(old):
 					old.queue_free()
-				_site[e.id] = scenery.make_monster(z.creatures[e.id])
-				_site[e.id].position = Vector3(z.creatures[e.id].pos.x, 0, z.creatures[e.id].pos.y)
+				# The event can beat the delta that makes them a monster here:
+				# a person who picks a fight fights as the monster named after them.
+				var foe: Dictionary = z.creatures[e.id].duplicate()
+				foe.type = foe.get("type", e.id)
+				foe.mode = "fight"
+				_site[e.id] = scenery.make_monster(foe)
+				_site[e.id].position = Vector3(foe.pos.x, 0, foe.pos.y)
 				hud.close_talk()
 				hud.banner("%s attacks!" % z.creatures[e.id].name, UiKit.BAD)
 			"flee":
@@ -643,14 +720,30 @@ func _on_events(evs: Array) -> void:
 				hud.banner("%s is down!" % z.creatures[e.id].name, UiKit.BAD)
 				if e.id == controlled:
 					_switch()
-			"revived", "condition", "recovered", "ember", "purse":
+			"revived", "status", "recovered", "purse", "powUp", "lostItem":
 				refresh = true
-				if e.t == "condition":
-					_float_text(e.id, String(e.cond).capitalize(), UiKit.BAD)
-				if e.t == "purse":
-					hud.toast("%+d Bol" % e.change)
-			"wind":
-				_set_wind(e.state)
+			"hungry":
+				refresh = true
+				if Game.mine.has(e.id):
+					hud.banner("%s is starving! Eat something." % z.creatures[e.id].name if e.starving
+						else "%s is getting hungry." % z.creatures[e.id].name, UiKit.BAD)
+			"floorClock":
+				hud.banner(e.text, UiKit.BAD)
+				hud.log_line("[color=#e07a5f]%s Don't linger.[/color]" % e.text)
+			"spawned":
+				hud.banner(e.text, UiKit.BAD)
+				if e.t == "status":
+					_float_text(e.id, e.name, UiKit.BAD)
+				if e.t == "purse" and e.owner == Game.client.name:
+					_float_text(controlled, "%+d Bol" % e.change, Color("f2c14e"))
+			"warded":
+				_float_text(e.id, "Warded", Color("9fd3ff"))
+			"rested":
+				refresh = true
+				if e.owner == Game.client.name:
+					hud.banner("Rested", Color("7cc47f"))
+			"hired", "dismissed":
+				refresh = true
 			"dialogue":
 				if Game.mine.has(e.speaker):
 					hud.open_talk(e.name, z.creatures[e.speaker].name, e.text, e.choices)
@@ -716,22 +809,19 @@ func _on_events(evs: Array) -> void:
 			"level":
 				refresh = true
 				if Game.mine.has(e.id):
-					hud.level_up(z.creatures[e.id].name if z.creatures.has(e.id) else e.id, int(e.level), e.gains)
+					hud.level_up(z.creatures[e.id].name if z.creatures.has(e.id) else e.id, int(e.level), e.gains, e.get("learned", []))
 				if walkers.has(e.id):
 					walkers[e.id].play("Cheer")
 					walkers[e.id].puppet.flash(UiKit.LIT, 0.6)
 			"levelDown":
 				refresh = true
-			"waystoneLit":
-				Sound.sfx("chime")
-				if _site.has("waystone_lamp"):
-					scenery.set_lantern(_site.waystone_lamp, true)
-					_site.camp_fire.visible = true
-				if walkers.has(e.id):
-					walkers[e.id].play("Cheer")
 			"flag":
 				refresh = true
-				if e.flag == "bonesDone" and _site.has("grave_lantern"):
+				if e.flag == "altarLit" and e.on:
+					Sound.sfx("chime")
+					if _site.has("altar_lamp"):
+						scenery.set_lantern(_site.altar_lamp, true)
+				if e.flag == "gravesDone" and _site.has("grave_lantern"):
 					for n in _site.grave_lantern:
 						n.visible = true
 			"learned":
@@ -743,11 +833,9 @@ func _on_events(evs: Array) -> void:
 				hud.banner(("%s: done!" if e.state == "done" else "%s: failed") % e.title,
 					UiKit.LIT if e.state == "done" else UiKit.BAD)
 			"stage":
-				hud.banner("The Vale is changing...", Color("c9a0ff"))
-			"campOpen":
-				hud.open_camp({"order": Game.mine, "creatures": z.creatures}, e.name)
+				hud.banner("The world is changing...", Color("c9a0ff"))
 			"board":
-				hud.toggle_journal(Game.vale, true)
+				hud.toggle_journal(Game.story, true)
 			"travel":
 				if e.owner == Game.client.name:
 					Sound.sfx("whoosh", 0.6)
@@ -767,6 +855,7 @@ func _on_events(evs: Array) -> void:
 				hud.show_title(Game.has_save())
 			"appear":
 				_sync_walkers()
+				refresh = true
 				var who: Dictionary = z.creatures[e.ids[0]]
 				if who.get("owner", "") != Game.client.name:
 					hud.toast("%s has arrived." % who.name)
@@ -774,16 +863,34 @@ func _on_events(evs: Array) -> void:
 			"depart":
 				print("[net] %s left" % ", ".join(e.ids))
 				_sync_walkers()
-			"asleep":
-				if e.owner == Game.client.name:
-					hud.toast("You turn in for the night.")
-			"waitingNight":
-				hud.toast("Waiting for %d other player%s to sleep..." % [e.awake, "" if e.awake == 1 else "s"])
 			"wiped":
 				hud.banner("Everything goes dark...", UiKit.BAD)
+				# What happened, so a faint is never a mystery.
+				if not e.get("recap", []).is_empty() and Zone.mine(z, Game.client.name).size() > 0:
+					hud.log_line("[color=#e07a5f]What happened:[/color]")
+					for rl in e.recap:
+						hud.log_line("   " + rl)
+			"packLeft":
+				if e.owner == Game.client.name:
+					refresh = true
+					if int(e.items) > 0 or int(e.bol) > 0:
+						hud.log_line("[color=#f2c14e]Your pack (%d things%s) is still on %s. Go back for it, or a friend can find it for you. It's on the notice board.[/color]"
+							% [int(e.items), ", %d Bol" % int(e.bol) if int(e.bol) > 0 else "", e.name])
+					if int(e.safe) > 0:
+						hud.log_line("Your valuables were taken to the lost-property keeper in town.")
+			"packFound":
+				refresh = true
+				if e.own:
+					hud.banner("Your pack! Everything's here.", UiKit.LIT)
+				else:
+					hud.banner("Found %s's pack. Sent home to them." % e.name, UiKit.LIT)
+			"banked":
+				if e.owner == Game.client.name:
+					refresh = true
+					hud.banner("Made it out: %d Bol banked" % int(e.amount), UiKit.LIT)
 			"ending":
 				_busy = true
-				hud.show_ending(e.title, e.text, e.outcomes, Game.vale)
+				hud.show_ending(e.title, e.text, e.outcomes, Game.story)
 	if refresh:
 		_refresh_ui()
 
@@ -791,15 +898,29 @@ func _on_events(evs: Array) -> void:
 func _narrate(e: Dictionary, z: Dictionary) -> String:
 	var n := func(id) -> String: return z.creatures[id].name if z.creatures.has(id) else str(id)
 	match e.t:
-		"condition":
-			var why: String = {"tired": "worn down", "sick": "chilled to the bone", "hurt": "hurt", "angry": "fuming"}.get(e.cond, "")
-			return "[color=#e07a5f]%s is %s (%s).[/color]" % [n.call(e.id), String(e.cond).capitalize(), why]
+		"status":
+			return "[color=#e07a5f]%s is %s.[/color]" % [n.call(e.id), String(e.name).to_lower()]
 		"downed":
 			return "[color=#e07a5f]%s goes down![/color]" % n.call(e.id)
 		"revived":
-			return "%s helps %s back up." % [n.call(e.by), n.call(e.id)]
+			return "%s is back on their feet." % n.call(e.id)
+		"hired":
+			return "%s joins the party." % e.name
+		"dismissed":
+			return "%s leaves the party." % e.name
+		"rested":
+			return "The party rests and recovers." if e.owner == Game.client.name else ""
 		"aggro":
-			return "%s clatters up out of the earth." % n.call(e.id)
+			match e.get("why", ""):
+				"called":
+					return ""
+				"hurt", "cornered":
+					return "%s turns to fight!" % n.call(e.id) if e.get("from", "") in ["watch", "run"] else ""
+			return "%s clatters up out of the earth." % n.call(e.id) if e.get("from", "lurk") == "lurk" else "%s spots the party." % n.call(e.id)
+		"callAllies":
+			return "%s calls %d more to the fight!" % [n.call(e.id), e.ids.size()]
+		"giveUp":
+			return "%s gives up the chase." % n.call(e.id)
 		"flee":
 			return "%s is beaten." % n.call(e.id)
 		"cleared":
@@ -824,45 +945,32 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			return ""
 		"talkResult":
 			return "[i]%s[/i]" % e.text
-		"waystoneLit":
-			return "[b]%s relights the Waystone. Down the road, the dead lanterns flicker back to life.[/b]" % n.call(e.id)
 		"wiped":
-			return "[color=#e07a5f]Everything goes dark... You wake at the inn, hurt, a day later.[/color]"
+			if WorldDef.MAPS[e.map].has("gen"):
+				return "[color=#e07a5f]Everyone has fallen... You wake in town. Your banked coin is safe.[/color]"
+			return "[color=#e07a5f]Everyone has fallen... You wake in town, and half your coin is gone.[/color]"
 		"recovered":
-			return "%s is no longer %s." % [n.call(e.id), e.cond]
-		"ember":
-			return "%s writes by the firelight and earns an Ember." % n.call(e.id)
+			return "%s is no longer %s." % [n.call(e.id), String(WorldDef.STATUSES[e.status].name).to_lower()]
+		"lostItem":
+			return "%s hands over %s." % [n.call(e.id), e.name]
 		"learned":
 			return "[color=#9fd3ff]New in your journal: %s.[/color]" % e.title
 		"incident":
 			return "[b]%s: %s.[/b]" % [e.title, "done" if e.state == "done" else "failed"]
-		"day":
-			return "[b]Day %d dawns. %s[/b]" % [e.day, _days_text(int(e.day))]
 		"ending":
-			return "[b]The Festival of Lamps: %s.[/b] %s" % [e.title, e.text]
+			return "[b]%s.[/b] %s" % [e.title, e.text]
 		"stage":
-			return "[color=#c9a0ff]The Vale is changing. Trouble left alone grows.[/color]"
+			return "[color=#c9a0ff]The world is changing. Trouble left alone grows.[/color]"
 		"travel":
 			return "The party heads for %s." % e.name if e.how == "walk" else ""
-		"wind":
-			var near: bool = controlled != "" and Zone.in_storm(z, z.creatures[controlled].pos + Vector2(0, -6))
-			return "[color=#9fb4d8]The trees start to roar: a gust is coming![/color]" if e.state == "warn" and near else ""
 	return ""
-
-
-static func _days_text(day: int) -> String:
-	var left := ValeDef.LAST_DAY - day
-	if left < 0:
-		return "The Festival of Lamps!"
-	if left == 0:
-		return "The Festival of Lamps is tomorrow!"
-	return "%d days to the Festival of Lamps." % (left + 1)
 
 
 func _refresh_ui() -> void:
 	if not Game.zone.is_empty():
 		var z: Dictionary = Game.zone
-		hud.refresh_party({"order": Game.mine.filter(func(id): return z.creatures.has(id)), "creatures": z.creatures}, controlled, Game.vale)
+		hud.refresh_party({"order": Game.mine.filter(func(id): return z.creatures.has(id)), "creatures": z.creatures,
+			"dungeon": z.def.get("dungeon", false)}, controlled, Game.story)
 
 
 func _update_prompt(z: Dictionary, me: Dictionary) -> void:
@@ -870,25 +978,26 @@ func _update_prompt(z: Dictionary, me: Dictionary) -> void:
 	var near_foe = Zone._nearest(me.pos, Zone.hostiles(z))
 	var it := {}
 	if me.state == "downed":
-		text = "%s is down. Tab to switch; someone needs to help them up." % me.name
+		text = "%s has fallen. Tab to switch; a friend can help them up from their ring." % me.name
 	elif me.state == "brace":
 		var foe: Dictionary = z.creatures[me.foe]
 		var heavy: bool = Zone.stats(foe).moves.get(foe.act.get("move", ""), {}).get("breaks_guard", false)
-		text = "Guard (K) when the ring turns gold!" + ("  It's a heavy blow!" if heavy else "")
+		text = "Guard when the ring at your feet turns gold!" + ("  It's a heavy blow!" if heavy else "")
 	elif Zone.bound(me):
-		var tech := Zone.technique(me)
-		var tech_text: String = "  ·  U %s (%d Wild)" % [tech.name, me.wild] if not tech.is_empty() else ""
-		text = "J Attack%s  ·  K Steady  ·  L Flee" % tech_text
-	elif near_foe != null and me.pos.distance_to(near_foe.pos) < 7:
-		text = "Step in to fight, or keep your distance."
+		text = "Choose from the ring: turn it, and confirm (E) or tap."
 	else:
-		it = Zone.interactable(z, me)
-		if not it.is_empty():
-			text = ("E  " if it.ok else "") + it.prompt
-		elif Zone.in_storm(z, me.pos) and not Zone.sheltered(z, me.pos):
-			text = "Dash from tent to tent when the wind drops."
-		elif Zone.in_weather(z, me.pos) and not Zone.sheltered(z, me.pos) and me.exposure > 60:
-			text = "The mist seeps into your bones. Stay near the lanterns."
+		var t := commands.target()
+		if not t.is_empty():
+			it = {"id": t.id, "ok": true}
+			var c: Dictionary = z.creatures[t.id]
+			text = "E  %s" % c.name
+			if t.kind == "foe":
+				text = "E  %s (keep your distance, or fight)" % c.name
+			elif t.kind == "thing":
+				var near := Zone.interactable(z, me)
+				text = ("E  " if near.ok else "") + near.prompt
+			elif t.kind == "obstacle":
+				text = "E  %s" % c.thing.prompt.trim_prefix("J").strip_edges()
 	hud.prompt(text)
 	# Homeland's pointed-at marker: a little bobbing gem over what E would use.
 	var node = _node_of(it.get("id", "")) if it.get("ok", false) else null
@@ -983,18 +1092,16 @@ func _auto_equip(e: Dictionary) -> void:
 func _travel(e: Dictionary) -> void:
 	_busy = true
 	hud.close_all()
-	if e.how == "lantern":
-		hud.banner("By lantern-light...", UiKit.LIT)
-	var slow: bool = e.how in ["morning", "wake"]
+	if e.how == "lamp":
+		hud.banner("By lamp-light...", UiKit.LIT)
+	var slow: bool = e.how == "wake"
 	await hud.fade(true, 0.9 if slow else 0.45)
 	if slow:
 		await get_tree().create_timer(0.6).timeout
 	var held := Game.arrive()
 	_enter_map()
-	if e.how == "morning" or e.how == "wake":
-		hud.banner("Day %d" % Game.vale.day, UiKit.LIT)
 	await hud.fade(false, 0.6)
-	if not Game.vale.ended:
+	if not Game.story.ended:
 		_busy = false
 	if not held.is_empty():
 		_on_events(held)
@@ -1013,6 +1120,12 @@ func _float_text(id: String, text: String, color: Color) -> void:
 	hud.floats.add(id, node, text, color, text.left(1).is_valid_int())
 
 
+## Is this creature close enough to the player for a banner to matter?
+func _near_me(id: String) -> bool:
+	var n = _node_of(id)
+	return n != null and walkers.has(controlled) and n.global_position.distance_to(walkers[controlled].global_position) < 18.0
+
+
 func _node_of(id: String) -> Variant:
 	if walkers.has(id):
 		return walkers[id]
@@ -1022,9 +1135,17 @@ func _node_of(id: String) -> Variant:
 
 func _sync_creatures(delta: float, z: Dictionary) -> void:
 	for c in z.creatures.values():
+		# Things left mid-visit (a fallen party's pack) appear for those here.
+		if c.kind == "object" and c.state != "gone" and not _site.has(c.id) and c.get("thing", {}).has("look"):
+			scenery.thing_node(c)
 		if c.kind != "monster" or c.state in ["flee", "gone"]:
 			continue
 		var node = _site.get(c.id)
+		if node == null:
+			# Arrived after the place was built (a floor's clock sent it).
+			node = scenery.make_monster(c)
+			node.position = Vector3(c.pos.x, 0, c.pos.y)
+			_site[c.id] = node
 		if not (node is Puppet):
 			continue
 		var v := Game.client.view(c.id)
@@ -1070,15 +1191,20 @@ func _monster_windup(e: Dictionary) -> void:
 func _perform_technique(e: Dictionary) -> void:
 	var w: Walker = walkers[e.id]
 	_float_text(e.id, e.name, Color("f2c14e"))
+	var first: float = float(e.hits[0]) / Zone.TICK_RATE if not e.hits.is_empty() else -1.0
 	match e.tech:
-		"double":
-			w.play("1H_Melee_Attack_Slice_Diagonal", float(e.hits[0]) / Zone.TICK_RATE)
+		"double", "flurry":
+			w.play("1H_Melee_Attack_Slice_Diagonal", first)
 			get_tree().create_timer(float(e.hits[0] + 2) / Zone.TICK_RATE).timeout.connect(
 				func(): w.play("1H_Melee_Attack_Slice_Horizontal", float(e.hits[1] - e.hits[0] - 2) / Zone.TICK_RATE))
-		"feint":
-			w.play("1H_Melee_Attack_Stab", float(e.hits[0]) / Zone.TICK_RATE)
-		"mend":
+		"venom", "breaker":
+			w.play("1H_Melee_Attack_Stab", first)
+		"sweep":
+			w.play("2H_Melee_Attack_Spin", first)
+		"heal", "raise":
 			w.play("Spellcast_Long")
+		_:
+			w.play("Spellcast_Shoot", first)
 	if not e.beat.is_empty() and e.id == controlled:
 		# The beat: hit attack again as the ring closes on you.
 		w.show_ring(float(e.beat[1]) / Zone.TICK_RATE, float(e.beat[1] - e.beat[0]) / Zone.TICK_RATE)
@@ -1127,22 +1253,6 @@ func _shake(node: Node3D) -> void:
 	t.tween_property(node, "position:x", x, 0.05)
 
 
-func _set_wind(state: String) -> void:
-	if not _site.has("rain"):
-		return
-	var rain: CPUParticles3D = _site.rain
-	var streaks: CPUParticles3D = _site.streaks
-	match state:
-		"calm":
-			rain.direction = Vector3(0.1, -1, 0)
-			streaks.emitting = false
-		"warn":
-			streaks.emitting = true
-		"gust":
-			rain.direction = Vector3(-0.2, -1, 0.9)
-			streaks.emitting = true
-
-
 func _make_pointer() -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var p := PrismMesh.new()
@@ -1175,12 +1285,9 @@ func _register_inputs() -> void:
 	var keys := {
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 		"move_up": [KEY_W, KEY_UP], "move_down": [KEY_S, KEY_DOWN],
-		"attack": [KEY_J, KEY_SPACE], "guard": [KEY_K, KEY_SHIFT],
-		"technique": [KEY_U, KEY_I], "flee": [KEY_L],
-		"interact": [KEY_E, KEY_ENTER], "switch": [KEY_TAB, KEY_Q], "journal": [KEY_M], "chat": [KEY_T], "menu": [KEY_R],
+		"interact": [KEY_E, KEY_ENTER, KEY_SPACE, KEY_J], "switch": [KEY_TAB, KEY_Q], "journal": [KEY_M], "chat": [KEY_T], "menu": [KEY_R],
 	}
-	var pads := {"attack": JOY_BUTTON_X, "guard": JOY_BUTTON_RIGHT_SHOULDER, "interact": JOY_BUTTON_A,
-		"technique": JOY_BUTTON_B, "flee": JOY_BUTTON_LEFT_SHOULDER, "switch": JOY_BUTTON_Y, "journal": JOY_BUTTON_BACK}
+	var pads := {"interact": JOY_BUTTON_A, "menu": JOY_BUTTON_X, "switch": JOY_BUTTON_Y, "journal": JOY_BUTTON_BACK}
 	for action in keys:
 		if InputMap.has_action(action):
 			continue
@@ -1202,40 +1309,40 @@ func _register_inputs() -> void:
 
 # ---------------------------------------------------------------- dev aids
 
-## The next thing autoplay wants: {map, thing, who, choice}. A full telling,
+## The next thing autoplay wants: {map, thing, choice}. A full telling,
 ## taken in an order of its own choosing, through the same inputs a player has.
 func _next_goal(v: Dictionary) -> Dictionary:
-	var f := func(x): return Vale.flag(v, x)
-	if not f.call("wickIntro"):
-		return {"map": "hollow", "thing": "wick"}
-	if not f.call("tamsinBones"):
-		return {"map": "hollow", "thing": "tamsin"}
+	var f := func(x): return WorldState.flag(v, x)
+	if not f.call("elderIntro"):
+		return {"map": "town", "thing": "elder"}
+	if not f.call("villagerGraves"):
+		return {"map": "town", "thing": "villager"}
+	if Game.mine.size() < 2 and WorldState.bol(v, Game.client.name) >= WorldDef.HIRE_COST:
+		return {"map": "town", "thing": "hiring", "choice": "mage"}
 	if not f.call("millDone") and not f.call("millFailed"):
 		if not f.call("jamCleared"):
-			return {"map": "mill", "thing": "logjam", "who": "bramm"}
-		return {"map": "mill", "thing": "hob"}
-	if not f.call("waystoneLit"):
-		if not f.call("hasOil") and not f.call("gravelAside"):
-			return {"map": "road", "thing": "gravel", "who": "sorrel", "choice": "fever", "via": "bramble"}
-		if not f.call("brambleOpen"):
-			return {"map": "road", "thing": "bramble", "who": "pip"}
-		if not f.call("gravelAside"):
-			return {"map": "road", "thing": "gravel", "who": "sorrel", "choice": "fever"}
-		return {"map": "rise", "thing": "waystone"}
-	if not f.call("bonesDone"):
+			return {"map": "farm", "thing": "logjam"}
+		return {"map": "farm", "thing": "miller"}
+	if not f.call("altarLit"):
+		if not f.call("thicketCut"):
+			return {"map": "road", "thing": "thicket"}
+		if not f.call("gateOpen"):
+			return {"map": "road", "thing": "gatekeeper", "choice": "flour" if f.call("millDone") else "pay"}
+		return {"map": "altar", "thing": "altarstone"}
+	if not f.call("gravesDone"):
 		if not f.call("stoneRead"):
-			return {"map": "barrows", "thing": "stone"}
+			return {"map": "hills", "thing": "stone"}
 		if not f.call("hasLantern"):
-			return {"map": "mire", "thing": "rook", "who": "sorrel", "choice": "lore"}
-		return {"map": "barrows", "thing": "mouth"}
-	return {"map": "hollow", "thing": "inn"}
+			return {"map": "marsh", "thing": "thief", "choice": "curse"}
+		return {"map": "hills", "thing": "tomb"}
+	return {"map": "town", "thing": "healer"}
 
 
 func _autoplay(delta: float, z: Dictionary, me: Dictionary) -> void:
-	if hud.panel_open():
+	if hud.panel_open() and not commands.fight_ring_open():
 		hud.autoplay_panels(controlled, z)
 		return
-	if Game.vale.ended:
+	if Game.story.ended:
 		return
 	if not walkers.has(controlled):
 		return
@@ -1247,29 +1354,28 @@ func _autoplay(delta: float, z: Dictionary, me: Dictionary) -> void:
 			engage = foe.id
 		return
 	_plan_wait -= delta
-	var g := _next_goal(Game.vale)
+	var g := _next_goal(Game.story)
 	var gs := "%s/%s on %s" % [g.map, g.thing, z.map]
 	if gs != _last_goal:
 		_last_goal = gs
 		print("  [goal] ", gs, " at ", me.pos.round())
-	if g.has("via") and not Vale.flag(Game.vale, "brambleOpen"):
-		g = {"map": "road", "thing": "bramble", "who": "pip"}
 	if z.map != g.map:
 		var step := _route(z.map, g.map)
 		for e in z.def.exits:
 			if e.id == step:
-				w.target = Vector3(e.pos[0], 0, e.pos[1])
+				var via := _path_step(z, me.pos, Zone._v2(e.pos))
+				w.target = Vector3(via.x, 0, via.y)
 		return
 	var t = z.creatures.get(g.thing)
 	if t == null or t.state == "gone":
 		return
 	var stand: Vector2 = t.pos + _approach(z, t)
 	if me.pos.distance_to(stand) > 0.9:
-		w.target = Vector3(stand.x, 0, stand.y)
+		var via := _path_step(z, me.pos, stand)
+		w.target = Vector3(via.x, 0, via.y)
 		return
-	var who: String = g.get("who", controlled)
-	if who != controlled and z.creatures[who].state != "downed":
-		_set_controlled(who)
+	if t.has("thing") and t.thing.kind == "obstacle":
+		engage = t.id
 		return
 	if not Zone.can_act(me) or _plan_wait > 0.0:
 		return
@@ -1282,18 +1388,86 @@ func _autoplay(delta: float, z: Dictionary, me: Dictionary) -> void:
 		_interact()
 
 
+## Autoplay walks straight where nothing's in the way, and otherwise along
+## the map's paths (where nothing grows): the next point to head for on the
+## way to `to`, the farthest one along the route it can see.
+func _path_step(z: Dictionary, from: Vector2, to: Vector2) -> Vector2:
+	# Close by (or with nothing in the way), just walk there: a spot to stand
+	# beside a building can read as blocked by the building itself.
+	if from.distance_to(to) < 8.0 or _clear_line(from, to):
+		return to
+	var segs: Array = z.def.get("paths", [])
+	if segs.is_empty():
+		return to
+	var nodes: Array[Vector2] = []
+	var edges := {}
+	var node_of := func(p: Vector2) -> int:
+		for i in nodes.size():
+			if nodes[i].distance_to(p) < 1.0:
+				return i
+		nodes.append(p)
+		return nodes.size() - 1
+	for sg in segs:
+		var a: int = node_of.call(Vector2(sg[0], sg[1]))
+		var b: int = node_of.call(Vector2(sg[2], sg[3]))
+		edges[a] = edges.get(a, []) + [b]
+		edges[b] = edges.get(b, []) + [a]
+	var nearest := func(p: Vector2) -> int:
+		var best := 0
+		for i in nodes.size():
+			if nodes[i].distance_to(p) < nodes[best].distance_to(p):
+				best = i
+		return best
+	var start: int = nearest.call(from)
+	var goal: int = nearest.call(to)
+	var prev := {start: -1}
+	var queue := [start]
+	while not queue.is_empty():
+		var n: int = queue.pop_front()
+		if n == goal:
+			break
+		for m in edges.get(n, []):
+			if not prev.has(m):
+				prev[m] = n
+				queue.append(m)
+	if not prev.has(goal):
+		return to
+	var route: Array[Vector2] = []
+	var k := goal
+	while k != -1:
+		route.push_front(nodes[k])
+		k = prev[k]
+	route.append(to)
+	# The farthest point along the route with nothing in the way.
+	for i in range(route.size() - 1, -1, -1):
+		if route[i].distance_to(from) > 0.8 and _clear_line(from, route[i]):
+			return route[i]
+	return route[0]
+
+
+## Nothing solid between two points, at waist height.
+func _clear_line(a: Vector2, b: Vector2) -> bool:
+	var space := get_world_3d().direct_space_state
+	for side in [-0.3, 0.0, 0.3]:
+		var off: Vector2 = (b - a).orthogonal().normalized() * side if a != b else Vector2.ZERO
+		var q := PhysicsRayQueryParameters3D.create(Vector3(a.x + off.x, 0.5, a.y + off.y), Vector3(b.x + off.x, 0.5, b.y + off.y), 1)
+		if not space.intersect_ray(q).is_empty():
+			return false
+	return true
+
+
 ## Where to stand to use a thing: on the near side of it, in reach.
 func _approach(z: Dictionary, t: Dictionary) -> Vector2:
 	match t.id:
-		"gravel":
+		"gatekeeper":
 			return Vector2(0, 2.2)
 		"logjam":
 			return Vector2(0, -1.6)
-		"bramble":
+		"thicket":
 			return Vector2(0, 1.8)
-		"mouth":
+		"tomb":
 			return Vector2(1.4, 1.0)
-		"inn":
+		"healer":
 			return Vector2(1.2, 0.6)
 	var b: Array = z.def.bounds
 	var center := Vector2(b[0] + b[2] / 2.0, b[1] + b[3] / 2.0)
@@ -1307,7 +1481,7 @@ func _route(from: String, to: String) -> String:
 	var seen := {from: true}
 	while not queue.is_empty():
 		var m: String = queue.pop_front()
-		for e in ValeDef.MAPS[m].exits:
+		for e in WorldDef.MAPS[m].exits:
 			if seen.has(e.to):
 				continue
 			seen[e.to] = true
@@ -1326,14 +1500,25 @@ func _demo_menus(at: float) -> void:
 	await get_tree().create_timer(at).timeout
 	if _scene:
 		_scene_request({"type": "skip"})
-	await get_tree().create_timer(0.8).timeout
-	commands.open_ring()
-	await get_tree().create_timer(0.4).timeout
-	hud.menus.top().menu_input("right")
-	await get_tree().create_timer(1.6).timeout
-	hud.menus.top().menu_input("left")
-	await get_tree().create_timer(0.4).timeout
-	commands._ring_chosen("items")
+	# Walk up to the villager and open her ring, as a tap would.
+	for i in 200:
+		await get_tree().process_frame
+		if _scene or controlled == "" or not Game.zone.creatures.has("villager"):
+			continue
+		var v: Dictionary = Game.zone.creatures.villager
+		walkers[controlled].global_position = Vector3(v.pos.x + 1.4, 0, v.pos.y + 0.8)
+		if commands.target().get("id", "") == "villager":
+			break
+	commands.act()
+	await get_tree().create_timer(0.6).timeout
+	if hud.menus.is_open():
+		hud.menus.top().menu_input("right")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--demo-shot="):
+			await get_tree().create_timer(1.0).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(a.get_slice("=", 1))
+			get_tree().quit()
 
 
 ## Dev: floating text stacking over a Quester, then the options screen.
@@ -1347,6 +1532,36 @@ func _demo_polish(at: float) -> void:
 		await get_tree().create_timer(0.25).timeout
 	await get_tree().create_timer(1.6).timeout
 	hud.menus.push(OptionsMenu.new())
+
+
+## Dev: skip the scene and send the party down into the Hollow Cave
+## (`--demo-cave=S`, or `--demo-cave=S --floor=cave3`).
+func _demo_cave(at: float) -> void:
+	if Game.host == null:
+		_begin(true, false)
+	await get_tree().create_timer(at).timeout
+	if _scene:
+		_scene_request({"type": "skip"})
+	await get_tree().create_timer(0.5).timeout
+	var to := "cave1"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--floor="):
+			to = a.get_slice("=", 1)
+	var h: Host = Game.host
+	var from: String = h.clients[Game.LOCAL].map
+	h._route(from, [{"t": "travel", "owner": "host", "from": from, "to": to, "how": "walk", "name": WorldDef.MAPS[to].name}])
+	# `--demo-faint=S`: S seconds later the party falls, carrying a few things.
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--demo-faint="):
+			await get_tree().create_timer(float(a.get_slice("=", 1))).timeout
+			var z: Dictionary = h.zones[to]
+			h.world.accounts.host.dive = 12
+			for id in Zone.mine(z, "host"):
+				z.creatures[id].sheet.bag.append_array(["salve", "bread", "silver"])
+				z.creatures[id].hp = 4
+				h._route(to, Zone._damage(z, z.creatures[id], 6, "hunger"))
+			await get_tree().create_timer(6.0).timeout
+			print(hud.feed_text())
 
 
 func _handle_dev_args() -> void:
@@ -1368,6 +1583,8 @@ func _handle_dev_args() -> void:
 			_demo_menus(float(a.get_slice("=", 1)))
 		if a.begins_with("--demo-polish="):
 			_demo_polish(float(a.get_slice("=", 1)))
+		if a.begins_with("--demo-cave="):
+			_demo_cave(float(a.get_slice("=", 1)))
 	if shot != "":
 		await get_tree().create_timer(after).timeout
 		await RenderingServer.frame_post_draw

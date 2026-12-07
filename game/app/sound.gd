@@ -35,8 +35,8 @@ static func slot_for(fighting: bool, in_danger: bool, scene: bool, place: String
 	if fighting:
 		return ["danger", "danger"] if in_danger else ["battle", "battle"]
 	match place:
-		"hollow":
+		"town":
 			return ["field", "home"]
-		"barrows", "mire":
+		"hills", "marsh":
 			return ["field", "eerie"]
 	return ["field", "field"]

@@ -1,14 +1,19 @@
 class_name RingMenu
 extends Control
-## Homeland's ring menu: the commands sit on a ring around your character
-## and the chosen one swings to the front. Left/right turn the ring (eased
-## over a few frames), confirm picks, cancel backs out.
+## Homeland's ring menu: the commands sit on a ring around whoever they're
+## about (you, a foe, a person, a thing) and the chosen one swings to the
+## front. Left/right turn the ring (eased over a few frames), confirm picks,
+## cancel backs out. A tap or click on a command picks it straight away;
+## a tap off the ring backs out.
 ##
-## items: [{id, label, enabled?, detail?}]. Emits chosen(id).
+## items: [{id, label, enabled?, detail?, glyph?}]. Emits chosen(id).
+## `live` (optional) rebuilds the items every frame, keeping the selection;
+## `sticky` rings ignore cancel (the fight ring stays up for the fight).
 
 signal chosen(id: String)
 
 const RADIUS := 92.0
+const TOUCH_R := 30.0  # the smallest hit circle for a finger
 const TURN_S := 0.12
 
 var title := ""
@@ -18,6 +23,10 @@ var selected := 0
 var _angle := 0.0  # the ring's drawn rotation, eased toward the selection
 var _tween: Tween
 var _font: Font
+var live: Callable
+var sticky := false
+var _hits: Array = []  # [[centre, radius, index]] as last drawn
+var _focus_back := ""  # what was selected before something took focus
 
 
 static func make(menu_title: String, entries: Array, at: Node3D) -> RingMenu:
@@ -41,7 +50,55 @@ func _ready() -> void:
 
 
 func current() -> Dictionary:
-	return items[selected] if not items.is_empty() else {}
+	return items[selected] if not items.is_empty() and selected < items.size() else {}
+
+
+## Swings the ring to a command (e.g. Guard, when a blow is coming).
+## `hold` remembers what was there before, for drop_focus().
+func focus(id: String, hold := false) -> void:
+	for i in items.size():
+		if items[i].id == id and i != selected:
+			if hold and _focus_back == "":
+				_focus_back = current().get("id", "")
+			_turn(i - selected, false)
+			return
+
+
+func drop_focus() -> void:
+	if _focus_back != "":
+		var back := _focus_back
+		_focus_back = ""
+		focus(back)
+
+
+func holding_focus() -> bool:
+	return _focus_back != ""
+
+
+## A tap or click at `pos` (screen): "hit" if it chose a command, "ring" if
+## it landed on the ring but nothing to choose, "miss" if it was off the ring.
+func menu_point(pos: Vector2) -> String:
+	for h in _hits:
+		if pos.distance_to(h[0]) <= h[1]:
+			var i: int = h[2]
+			if i != selected:
+				_turn(i - selected, false)
+			_choose()
+			return "hit"
+	if pos.distance_to(_center()) <= RADIUS + 34:
+		return "ring"
+	return "miss"
+
+
+func _choose() -> void:
+	var it := current()
+	if it.is_empty():
+		return
+	if it.get("enabled", true):
+		Sound.sfx("ui_ok")
+		chosen.emit(it.id)
+	else:
+		Sound.sfx("ui_no")
 
 
 func menu_input(action: String) -> bool:
@@ -51,22 +108,20 @@ func menu_input(action: String) -> bool:
 		"right", "down":
 			_turn(1)
 		"ok":
-			var it := current()
-			if it.get("enabled", true):
-				Sound.sfx("ui_ok")
-				chosen.emit(it.id)
-			else:
-				Sound.sfx("ui_no")
+			_choose()
+		"cancel":
+			return sticky
 		_:
 			return false
 	return true
 
 
-func _turn(dir: int) -> void:
+func _turn(dir: int, sound := true) -> void:
 	if items.size() < 2:
 		return
 	selected = posmod(selected + dir, items.size())
-	Sound.sfx("ui_move")
+	if sound:
+		Sound.sfx("ui_move")
 	if _tween:
 		_tween.kill()
 	var target := float(selected)
@@ -80,6 +135,15 @@ func _turn(dir: int) -> void:
 
 
 func _process(_delta: float) -> void:
+	if live.is_valid():
+		var keep: String = current().get("id", "")
+		items = live.call()
+		selected = 0
+		for i in items.size():
+			if items[i].id == keep:
+				selected = i
+		if keep != "" and current().get("id", "") != keep:
+			_angle = float(selected)
 	queue_redraw()
 
 
@@ -97,6 +161,7 @@ func _draw() -> void:
 	draw_circle(c, RADIUS + 26, Color(0.08, 0.07, 0.1, 0.35))
 	draw_arc(c, RADIUS, 0, TAU, 64, Color(1, 0.85, 0.5, 0.35), 2.0, true)
 	var n := items.size()
+	_hits.clear()
 	var order: Array = []
 	for i in n:
 		# The selected item sits at the bottom of the ring, nearest the viewer.
@@ -111,6 +176,7 @@ func _draw() -> void:
 		var it: Dictionary = items[i]
 		var on: bool = i == selected
 		var r := 20.0 + 8.0 * front
+		_hits.push_front([p, maxf(r + 6.0, TOUCH_R), i])  # front items win overlaps
 		var fill := Color("f2c14e") if on else Color(0.18, 0.16, 0.2, 0.9)
 		if not it.get("enabled", true):
 			fill = fill.darkened(0.5)

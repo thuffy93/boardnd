@@ -2,24 +2,11 @@
   "name": "boardnd",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
-  "description": "Lamplighters (working title): a host-as-DM dice adventure game. Rules core prototype.",
+  "description": "Homeland-inspired multiplayer adventure game (Godot). The game lives in game/.",
   "scripts": {
-    "play": "tsx src/cli/play.ts",
-    "sim": "tsx src/cli/sim.ts",
-    "export": "tsx src/cli/export.ts",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit && vitest run",
     "godot:test": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --headless --path game -s res://test/run_tests.gd",
     "godot:smoke": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --headless --path game -- --autoplay",
     "godot:play": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --path game",
     "godot:editor": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --editor --path game"
-  },
-  "devDependencies": {
-    "@types/node": "^22.10.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
   }
 }

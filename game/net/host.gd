@@ -2,7 +2,7 @@ class_name Host
 extends RefCounted
 ## The world host (Homeland's server module), independent of any transport.
 ##
-## Owns the persistent Vale, a zone manager (zones open when someone enters,
+## Owns the persistent world state, a zone manager (zones open when someone enters,
 ## sleep when empty, and are evicted when they've been empty a while), and a
 ## record per connected client. Clients send messages in; the host answers
 ## through `outbox` ([client id, message] pairs) for a transport to deliver.
@@ -16,14 +16,14 @@ extends RefCounted
 
 const ZONES_PER_STEP := 5  # Homeland updates at most 5 zones a frame, round-robin
 const EVICT_AFTER := 30 * 120  # ticks a zone may sit empty before it's dropped
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 
-var vale: Dictionary
+var world: Dictionary
 var zones := {}  # map id -> zone
 var _idle := {}  # map id -> ticks spent empty
 var _sent := {}  # map id -> {creature id -> public fields last sent}
-var _vale_sent := {}
-var clients := {}  # client id -> {name, state, map, asleep}
+var _world_sent := {}
+var clients := {}  # client id -> {name, state, map}
 var outbox: Array = []
 var _seed := 0
 var _rr := 0
@@ -33,7 +33,7 @@ var steps := 0
 static func new_world(seed: int) -> Host:
 	var h := Host.new()
 	h._seed = seed
-	h.vale = Vale.create(seed)
+	h.world = WorldState.create(seed)
 	return h
 
 
@@ -41,7 +41,7 @@ static func new_world(seed: int) -> Host:
 
 ## A transport says a client has connected (nothing happens until login).
 func connect_client(cid: int) -> void:
-	clients[cid] = {"name": "", "state": "none", "map": "", "asleep": false}
+	clients[cid] = {"name": "", "state": "none", "map": ""}
 
 
 ## A client has gone: its Questers leave the world and its account is kept.
@@ -53,7 +53,6 @@ func disconnect_client(cid: int) -> void:
 		_store(cl)
 		_leave_zone(cid)
 	clients.erase(cid)
-	_check_night()
 
 
 func receive(cid: int, msg: Dictionary) -> void:
@@ -87,16 +86,16 @@ func _login(cid: int, name: String, sheets: Array) -> void:
 	if name == "" or clients.values().any(func(c): return c.name == name and c.state == "in"):
 		_send(cid, {"t": "refused", "why": "That name is already in this world." if name != "" else "Pick a name."})
 		return
-	var acct = vale.accounts.get(name)
+	var acct = world.accounts.get(name)
 	if acct == null:
 		if sheets.is_empty():
 			_send(cid, {"t": "refused", "why": "No character to bring."})
 			return
-		acct = Vale.add_account(vale, name, _own_ids(name, sheets))
+		acct = WorldState.add_account(world, name, _own_ids(name, sheets))
 	var cl: Dictionary = clients[cid]
 	cl.name = name
 	cl.state = "in"
-	_send(cid, {"t": "welcome", "name": name, "ids": acct.sheets.map(func(s): return s.id), "vale": _vale_lite()})
+	_send(cid, {"t": "welcome", "name": name, "ids": acct.sheets.map(func(s): return s.id), "world": _world_lite()})
 	_enter_zone(cid, acct.map, Vector2(acct.x, acct.z), "arrive")
 
 
@@ -134,24 +133,29 @@ func _request(cid: int, msg: Dictionary) -> void:
 func _zone(map: String) -> Dictionary:
 	if not zones.has(map):
 		_seed += 1
-		zones[map] = Zone.create(vale, map, _seed)
+		zones[map] = Zone.create(world, map, _seed)
 		_sent[map] = {}
 	_idle[map] = 0
 	return zones[map]
 
 
-func _enter_zone(cid: int, map: String, at: Vector2, how: String) -> void:
+func _enter_zone(cid: int, map: String, at: Variant, how: String) -> void:
 	var cl: Dictionary = clients[cid]
-	var acct: Dictionary = vale.accounts[cl.name]
+	var acct: Dictionary = world.accounts[cl.name]
 	var z := _zone(map)
 	cl.map = map
-	cl.asleep = false
 	acct.map = map
+	if at != null and not FloorGen.walkable(z.def, at):
+		at = null  # a floor rebuilt since you stood there: start at its start
 	var evs := Zone.enter(z, acct.sheets, cl.name, at)
 	# Everyone gets the full picture once on arrival (Homeland's object
-	# appearance messages); after that, only what changes.
-	_send(cid, {"t": "zone", "map": map, "how": how, "tick": z.tick, "gust": z.gust, "order": z.order.duplicate(),
-		"creatures": _public_all(z), "vale": _vale_lite()})
+	# appearance messages); after that, only what changes. A generated
+	# floor's layout only exists here, so it travels with the picture.
+	var msg := {"t": "zone", "map": map, "how": how, "tick": z.tick, "order": z.order.duplicate(),
+		"creatures": _public_all(z), "world": _world_lite()}
+	if z.def.has("grid"):
+		msg.def = z.def.duplicate(true)
+	_send(cid, msg)
 	for other in clients:
 		if other != cid and clients[other].state == "in" and clients[other].map == map:
 			_send(other, {"t": "appear", "map": map, "ids": evs[0].ids, "creatures": evs[0].ids.map(func(i): return _public(z.creatures[i]))})
@@ -164,7 +168,7 @@ func _leave_zone(cid: int) -> void:
 	if z == null:
 		return
 	var ids := Zone.mine(z, cl.name)
-	vale.accounts[cl.name].sheets = Zone.leave(z, cl.name)
+	world.accounts[cl.name].sheets = Zone.leave(z, cl.name)
 	for id in ids:
 		_sent[cl.map].erase(id)
 	# Everyone else sees them go; the traveller is already fading out.
@@ -178,7 +182,7 @@ func _store(cl: Dictionary) -> void:
 	var z = zones.get(cl.map)
 	if z == null:
 		return
-	var acct: Dictionary = vale.accounts[cl.name]
+	var acct: Dictionary = world.accounts[cl.name]
 	var ids := Zone.mine(z, cl.name)
 	if ids.is_empty():
 		return
@@ -196,7 +200,7 @@ func _client_named(name: String) -> int:
 
 
 ## Sends events to everyone in the zone, then acts on the ones that are
-## the host's to carry out: travel between zones, and the night.
+## the host's to carry out: travel between zones, and a party changing.
 func _route(map: String, evs: Array) -> void:
 	if evs.is_empty():
 		return
@@ -207,47 +211,20 @@ func _route(map: String, evs: Array) -> void:
 				var cid := _client_named(e.owner)
 				if cid >= 0 and clients[cid].map == map:
 					_leave_zone(cid)
-					_enter_zone(cid, e.to, Vector2(e.x, e.z), e.how)
-			"asleep":
-				var cid := _client_named(e.owner)
-				if cid >= 0:
-					clients[cid].asleep = true
-					clients[cid].wake_at = [e.map, e.x, e.z]
-					_check_night()
-			"incident", "flag", "learned", "purse", "day", "stage", "ending":
-				pass
-	_sync_vale()
-
-
-## The day only turns when everyone in the world has gone to sleep.
-func _check_night() -> void:
-	var ins: Array = clients.values().filter(func(c): return c.state == "in")
-	if ins.is_empty() or ins.any(func(c): return not c.asleep):
-		if not ins.is_empty():
-			var waiting: int = ins.filter(func(c): return not c.asleep).size()
-			for cid in clients:
-				if clients[cid].state == "in" and clients[cid].asleep:
-					_send(cid, {"t": "ev", "evs": [{"t": "waitingNight", "awake": waiting}]})
-		return
-	var evs := Vale.new_day(vale)
-	# A new day reloads every place: foes rise again, the world's changes show.
-	var wake := {}
-	for cid in clients:
-		if clients[cid].state == "in":
-			_store(clients[cid])
-			wake[cid] = clients[cid].wake_at
-	for cid in wake:
-		_send(cid, {"t": "ev", "evs": evs})
-	for cid in wake:
-		_leave_zone(cid)
-	zones.clear()
-	_sent.clear()
-	for cid in wake:
-		var w: Array = wake[cid]
-		_send(cid, {"t": "ev", "evs": [{"t": "travel", "owner": clients[cid].name, "to": w[0], "x": w[1], "z": w[2], "how": "morning",
-			"name": ValeDef.MAPS[w[0]].name}]})
-		_enter_zone(cid, w[0], Vector2(w[1], w[2]), "morning")
-	_sync_vale()
+					var at: Variant = null
+					if e.has("x"):
+						at = Vector2(e.x, e.z)
+					_enter_zone(cid, e.to, at, e.how)
+			"hired":
+				# The newcomer appears for everyone here, like an arrival.
+				var z: Dictionary = zones[map]
+				var pub := _public(z.creatures[e.id])
+				_sent[map][e.id] = pub.duplicate(true)
+				_to_zone(map, {"t": "appear", "map": map, "ids": [e.id], "creatures": [pub]})
+			"dismissed":
+				_sent[map].erase(e.id)
+				_to_zone(map, {"t": "depart", "map": map, "ids": [e.id]})
+	_sync_world()
 
 
 # ---------------------------------------------------------------- the beat
@@ -256,6 +233,7 @@ func _check_night() -> void:
 ## round-robin, then send each client what changed where it is.
 func step() -> void:
 	steps += 1
+	WorldState.tick_time(world)  # unanswered rescue requests lapse
 	var live: Array = zones.keys().filter(func(m): return not zones[m].order.is_empty())
 	live.sort()
 	var n := mini(ZONES_PER_STEP, live.size())
@@ -272,7 +250,7 @@ func step() -> void:
 				_sent.erase(map)
 		else:
 			_deltas(map)
-	_sync_vale()
+	_sync_world()
 
 
 ## What a client may see of a creature.
@@ -324,22 +302,30 @@ func _deltas(map: String) -> void:
 					continue
 			mine[id] = d
 		if not mine.is_empty():
-			_send(cid, {"t": "delta", "map": map, "tick": z.tick, "gust": z.gust, "c": mine})
+			_send(cid, {"t": "delta", "map": map, "tick": z.tick, "c": mine})
 
 
-func _vale_lite() -> Dictionary:
-	return {"day": vale.day, "stage": vale.stage, "flags": vale.flags.duplicate(), "bol": vale.bol,
-		"incidents": vale.incidents.duplicate(true), "news": vale.news.duplicate(), "ended": vale.ended}
+func _world_lite() -> Dictionary:
+	var purses := {}
+	for n in world.accounts:
+		purses[n] = {"bol": int(world.accounts[n].get("bol", 0)), "dive": int(world.accounts[n].get("dive", 0)),
+			"rescues": int(world.accounts[n].get("rescues", 0))}
+	var lost := {}
+	for n in world.get("lost", {}):
+		lost[n] = {"items": world.lost[n].items.size(), "bol": int(world.lost[n].bol)}
+	return {"stage": world.stage, "flags": world.flags.duplicate(), "accounts": purses,
+		"incidents": world.incidents.duplicate(true), "news": world.news.duplicate(), "ended": world.ended,
+		"rescues": world.get("rescues", []).map(func(r): return {"name": r.name, "map": r.map, "owner": r.owner}), "lost": lost}
 
 
-func _sync_vale() -> void:
-	var lite := _vale_lite()
-	if lite.hash() == _vale_sent.hash():
+func _sync_world() -> void:
+	var lite := _world_lite()
+	if lite.hash() == _world_sent.hash():
 		return
-	_vale_sent = lite
+	_world_sent = lite
 	for cid in clients:
 		if clients[cid].state == "in":
-			_send(cid, {"t": "vale", "vale": lite.duplicate(true)})
+			_send(cid, {"t": "world", "world": lite.duplicate(true)})
 
 
 func _send(cid: int, msg: Dictionary) -> void:
@@ -359,7 +345,7 @@ func save_data() -> Dictionary:
 	for cid in clients:
 		if clients[cid].state == "in":
 			_store(clients[cid])
-	return {"version": SAVE_VERSION, "seed": _seed, "vale": vale.duplicate(true)}
+	return {"version": SAVE_VERSION, "seed": _seed, "world": world.duplicate(true)}
 
 
 func save_to(path: String) -> Error:
@@ -378,5 +364,5 @@ static func load_from(path: String) -> Host:
 		return null
 	var h := Host.new()
 	h._seed = int(data.seed)
-	h.vale = data.vale
+	h.world = data.world
 	return h

@@ -1,26 +1,17 @@
 class_name Hud
 extends CanvasLayer
 ## Everything drawn over the world: where you are, the party's health and
-## conditions, what you can do right here, talk and camp panels, banners,
+## statuses, what you can do right here, talk panels, banners,
 ## and the story feed. No dice and no numbers you have to act on: the world
 ## shows what matters.
 ## Empty areas let clicks through to the world, for tap-to-walk.
 
 signal talk_chosen(choice_id: String)
-signal camp_done(choices: Dictionary)
 signal touch_action(action: String, pressed: bool)
 signal new_world
 signal ended
 signal title_chosen(action: String, data: Dictionary)
 signal chat_sent(text: String)
-
-const CAMP_OPTIONS := [
-	["rest", "Rest by the fire (shake off Tired)"],
-	["tend", "Tend wounds (heal Hurt)"],
-	["remedy", "Brew a remedy (cure Sick)"],
-	["calm", "Sit quietly (cool off Angry)"],
-	["journal", "Write in your journal (earn an Ember)"],
-]
 
 var _place: Label
 var _party: HBoxContainer
@@ -31,7 +22,6 @@ var _prompt: Label
 var _toast: Label
 var _fader: ColorRect
 var _talk: PanelContainer
-var _camp: PanelContainer
 var _banner_tween: Tween
 var _toast_tween: Tween
 var _day: Label
@@ -74,7 +64,7 @@ func _ready() -> void:
 	_day.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_day.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_day)
-	var help := _shadowed(UiKit.label("WASD/click: walk · J: attack · U: technique · K: guard · L: flee · E: act · Tab: switch · R: commands · M: journal · T: chat", 14, UiKit.MUTED))
+	var help := _shadowed(UiKit.label("WASD/click: walk · E/tap: act on what's in front of you · R: your ring · Tab: switch · M: journal · T: chat", 14, UiKit.MUTED))
 	help.autowrap_mode = TextServer.AUTOWRAP_OFF
 	top.add_child(help)
 	var journal := UiKit.button("Journal", func(): touch_action.emit("journal", true))
@@ -140,7 +130,6 @@ func _ready() -> void:
 	_feed_panel.add_child(_feed)
 
 	_talk = _side_panel(root)
-	_camp = _side_panel(root)
 	_journal = _side_panel(root)
 	_journal.offset_top = -300
 	_journal.offset_bottom = 260
@@ -237,10 +226,11 @@ func _build_touch_buttons(root: Control) -> void:
 	grid.offset_right = -16
 	grid.offset_bottom = -16
 	root.add_child(grid)
-	for a in [["switch", "Switch"], ["journal", "Journal"], ["act", "Act"], ["flee", "Flee"], ["technique", "Tech"], ["guard", "Guard"], ["attack", "Attack"]]:
+	# Everything else is done on rings: tap something, or press Act.
+	for a in [["switch", "Switch"], ["journal", "Journal"], ["menu", "Menu"], ["act", "Act"]]:
 		var b := Button.new()
 		b.text = a[1]
-		b.custom_minimum_size = Vector2(110, 80)
+		b.custom_minimum_size = Vector2(110, 96 if a[0] == "act" else 72)
 		b.button_down.connect(func(): touch_action.emit(a[0], true))
 		b.button_up.connect(func(): touch_action.emit(a[0], false))
 		grid.add_child(b)
@@ -297,8 +287,7 @@ func fade(to_black: bool, seconds := 0.5) -> Signal:
 func set_place(text: String, v: Dictionary = {}) -> void:
 	_place.text = text
 	if not v.is_empty():
-		var left := ValeDef.LAST_DAY - int(v.day)
-		_day.text = "   Day %d · %s" % [v.day, "Festival tomorrow!" if left <= 0 else "%d days to the Festival" % (left + 1)]
+		_day.text = "   Stage %d" % int(v.get("stage", 0))
 
 
 ## Homeland's area-name card: fade in, hold, fade out, only on arrival.
@@ -315,7 +304,7 @@ func area_banner(text: String) -> void:
 
 
 func panel_open() -> bool:
-	return _talk.visible or _camp.visible or _journal.visible or _ending.visible or _chat.visible or (_title != null and _title.visible) or menus.is_open()
+	return _talk.visible or _journal.visible or _ending.visible or _chat.visible or (_title != null and _title.visible) or menus.is_open()
 
 
 func open_chat() -> void:
@@ -338,12 +327,17 @@ func show_title(has_save: bool) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_title.add_child(box)
-	box.add_child(UiKit.label("Lamplighters", 34, UiKit.LIT))
-	box.add_child(UiKit.label("Seven days to the Festival of Lamps.", 15, UiKit.MUTED))
+	box.add_child(UiKit.label("Untitled", 34, UiKit.LIT))
+	box.add_child(UiKit.label("A Homeland-shaped test world.", 15, UiKit.MUTED))
+	var classes: Array = WorldDef.CLASSES.keys()
+	var cls := UiKit.option(classes.map(func(k): return WorldDef.CLASSES[k].name), 0)
+	var pick := func() -> Dictionary: return {"class": classes[cls.selected]}
 	if has_save:
 		box.add_child(UiKit.button("Continue", func(): title_chosen.emit("continue", {})))
-	box.add_child(UiKit.button("New world", func(): title_chosen.emit("new", {})))
-	box.add_child(UiKit.button("Host this world for friends", func(): title_chosen.emit("host", {})))
+	box.add_child(UiKit.label("A new world, starting as:", 15, UiKit.MUTED))
+	box.add_child(cls)
+	box.add_child(UiKit.button("New world", func(): title_chosen.emit("new", pick.call())))
+	box.add_child(UiKit.button("Host this world for friends", func(): title_chosen.emit("host", pick.call())))
 	box.add_child(UiKit.button("Options", func(): menus.push(OptionsMenu.new())))
 	box.add_child(UiKit.label("Join a friend's world", 18, UiKit.LIT))
 	var addr := LineEdit.new()
@@ -355,11 +349,9 @@ func show_title(has_save: bool) -> void:
 	nm.placeholder_text = "Your name"
 	nm.max_length = 16
 	box.add_child(nm)
-	var calling := UiKit.option(["warden", "scout", "herbalist"], 1)
-	box.add_child(calling)
-	box.add_child(UiKit.button("Join", func(): title_chosen.emit("join", {
+	box.add_child(UiKit.button("Join (as the class above)", func(): title_chosen.emit("join", {
 		"address": addr.text.strip_edges(), "name": nm.text.strip_edges(),
-		"calling": calling.get_item_text(calling.selected)})))
+		"class": classes[cls.selected]})))
 	_root.add_child(_title)
 	_root.move_child(_title, _root.get_child_count() - 2)  # under the fader
 	_root.move_child(menus, _root.get_child_count() - 2)  # menus (options) above it
@@ -372,7 +364,6 @@ func hide_title() -> void:
 
 func close_all() -> void:
 	_talk.visible = false
-	_camp.visible = false
 	_journal.visible = false
 	_ending.visible = false
 	balloon.close()
@@ -394,8 +385,8 @@ func say(speaker: String, text: String, node: Variant, how := "talk") -> void:
 
 ## Homeland's level-up window: gains that arrive close together (within 50
 ## frames) are shown together; it closes itself after 90 frames.
-func level_up(who: String, level: int, gains: Dictionary) -> void:
-	_level_queue.append({"who": who, "level": level, "gains": gains})
+func level_up(who: String, level: int, gains: Dictionary, learned: Array = []) -> void:
+	_level_queue.append({"who": who, "level": level, "gains": gains, "learned": learned})
 	_level_wait = 50.0 / 30.0
 
 
@@ -421,20 +412,23 @@ func _show_levels() -> void:
 	var best := {}
 	for l in _level_queue:
 		if not best.has(l.who) or l.level > best[l.who].level:
-			var merged: Dictionary = best.get(l.who, {"gains": {}}).gains.duplicate()
+			var prev: Dictionary = best.get(l.who, {"gains": {}, "learned": []})
+			var merged: Dictionary = prev.gains.duplicate()
 			for k in l.gains:
 				merged[k] = int(merged.get(k, 0)) + int(l.gains[k])
-			best[l.who] = {"level": l.level, "gains": merged}
+			best[l.who] = {"level": l.level, "gains": merged, "learned": prev.learned + l.get("learned", [])}
 	for who in best:
 		var b: Dictionary = best[who]
 		box.add_child(UiKit.label("%s reached level %d!" % [who, b.level], 22, UiKit.LIT))
-		var names := {"life": "Life", "atk": "Attack", "def": "Defence", "spd": "Speed", "wild": "Wild"}
+		var names := {"life": "Life", "pow": "POW", "power": "Power", "speed": "Speed", "wisdom": "Wisdom"}
 		var parts: Array = []
 		for k in names:
 			if b.gains.has(k):
 				parts.append("%s +%d" % [names[k], b.gains[k]])
 		if not parts.is_empty():
 			box.add_child(UiKit.label("   " + ", ".join(parts), 16))
+		for t in b.learned:
+			box.add_child(UiKit.label("   Learned %s!" % t, 16, UiKit.LIT))
 	_level_queue.clear()
 	_levelup.visible = true
 	_level_show = 90.0 / 30.0
@@ -457,35 +451,40 @@ func toggle_journal(v: Dictionary, board := false) -> void:
 	box.add_theme_constant_override("separation", 6)
 	scroll.add_child(box)
 	box.add_child(UiKit.label("The notice board" if board else "Journal", 22, UiKit.LIT))
-	var left := ValeDef.LAST_DAY - int(v.day)
-	box.add_child(UiKit.label("Day %d. %s" % [v.day, "The Festival of Lamps is tomorrow." if left <= 0 else "%d days to the Festival of Lamps." % (left + 1)], 15, UiKit.MUTED))
+	box.add_child(UiKit.label("Stage %d. The world moves on as troubles are settled." % int(v.get("stage", 0)), 15, UiKit.MUTED))
 	if board:
-		for b in Vale.board(v):
+		for b in WorldState.board(v):
 			var col := UiKit.TEXT if b.state == "open" else (Color("7cc47f") if b.state == "done" else UiKit.BAD)
 			box.add_child(UiKit.label("• " + b.line, 16, col))
+		for line in WorldState.rescue_lines(v):
+			box.add_child(UiKit.label("• " + line, 16, UiKit.LIT))
+		var mine: Dictionary = v.get("lost", {}).get(Game.client.name if Game.client else "", {})
+		if not mine.is_empty():
+			box.add_child(UiKit.label("The lost-property keeper has %d of your things%s." % [int(mine.items),
+				" and %d Bol" % int(mine.bol) if int(mine.bol) > 0 else ""], 15, UiKit.LIT))
 		box.add_child(UiKit.label("News", 18, UiKit.LIT))
 		var news: Array = v.news.slice(maxi(0, v.news.size() - 8))
 		news.reverse()
 		for line in news:
 			box.add_child(UiKit.label(line, 14, UiKit.MUTED))
 	else:
-		for id in ValeDef.INCIDENTS:
+		for id in WorldDef.INCIDENTS:
 			var inc: Dictionary = v.incidents[id]
 			if not inc.known:
 				continue
-			var def: Dictionary = ValeDef.INCIDENTS[id]
+			var def: Dictionary = WorldDef.INCIDENTS[id]
 			var state: String = {"open": "", "done": "  (done)", "failed": "  (failed)"}[inc.state]
 			box.add_child(UiKit.label(def.title + state, 18, UiKit.LIT if inc.state == "open" else UiKit.MUTED))
 			box.add_child(UiKit.label(def.summary, 14, UiKit.MUTED))
-			for st in Vale.steps(v, id):
+			for st in WorldState.steps(v, id):
 				box.add_child(UiKit.label(("  ✓ " if st.done else "  ○ ") + st.text, 15, Color("7cc47f") if st.done else UiKit.TEXT))
 		var unknown: int = v.incidents.values().filter(func(i): return not i.known).size()
 		if unknown > 0:
-			box.add_child(UiKit.label("Folk in the Hollow may know of other troubles.", 14, UiKit.MUTED))
+			box.add_child(UiKit.label("People in town may know of other troubles.", 14, UiKit.MUTED))
 		var items: Array = []
 		for f in v.flags:
 			if String(f).begins_with("has") and v.flags[f]:
-				items.append({"hasOil": "Lamp oil", "hasLantern": "Grave-lantern"}.get(f, f))
+				items.append({"hasOil": "Lamp oil", "hasLantern": "Old lantern"}.get(f, f))
 		if not items.is_empty():
 			box.add_child(UiKit.label("Carrying: " + ", ".join(items), 15, UiKit.LIT))
 	box.add_child(UiKit.button("Close (M)", func(): _journal.visible = false))
@@ -501,14 +500,14 @@ func show_ending(title: String, text: String, outcomes: Dictionary, _v: Dictiona
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	_ending.add_child(box)
-	box.add_child(UiKit.label("The Festival of Lamps", 16, UiKit.MUTED))
+	box.add_child(UiKit.label("The world has reached an ending", 16, UiKit.MUTED))
 	box.add_child(UiKit.label(title, 30, UiKit.LIT))
 	box.add_child(UiKit.label(text, 17))
-	for id in ValeDef.INCIDENTS:
+	for id in WorldDef.INCIDENTS:
 		var ok: bool = outcomes.get(id) == "done"
-		box.add_child(UiKit.label(("✓ " if ok else "✗ ") + ValeDef.INCIDENTS[id].title, 16, Color("7cc47f") if ok else UiKit.BAD))
-	box.add_child(UiKit.label("Every telling of the Vale can end differently.", 14, UiKit.MUTED))
-	box.add_child(UiKit.button("Begin a new telling", func():
+		box.add_child(UiKit.label(("✓ " if ok else "✗ ") + WorldDef.INCIDENTS[id].title, 16, Color("7cc47f") if ok else UiKit.BAD))
+	box.add_child(UiKit.label("Every world can end differently.", 14, UiKit.MUTED))
+	box.add_child(UiKit.button("Begin a new world", func():
 		_ending.visible = false
 		new_world.emit()))
 	_ending.visible = true
@@ -519,9 +518,6 @@ func show_ending(title: String, text: String, outcomes: Dictionary, _v: Dictiona
 func autoplay_panels(_controlled: String, _z: Dictionary) -> void:
 	if _journal.visible:
 		_journal.visible = false
-	elif _camp.visible:
-		var btn: Button = _camp.get_child(0).get_children().back()
-		btn.pressed.emit()
 	elif _talk.visible:
 		close_talk()
 
@@ -542,8 +538,13 @@ func refresh_party(z: Dictionary, controlled: String, v: Dictionary = {}) -> voi
 		_purse.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_party.add_child(_purse)
 	for id in z.order:
-		_update_card(_cards[id], z.creatures[id])
-	_purse.text = "%d Bol" % (v.bol if not v.is_empty() else 0)
+		_update_card(_cards[id], z.creatures[id], z.get("dungeon", false))
+	_purse.text = ""
+	if not v.is_empty() and Game.client:
+		var me: Dictionary = v.accounts.get(Game.client.name, {})
+		_purse.text = "%d Bol" % int(me.get("bol", 0))
+		if int(me.get("dive", 0)) > 0:
+			_purse.text += "\n+%d carried" % int(me.dive)
 
 
 func _make_card(lit: bool) -> Dictionary:
@@ -569,28 +570,38 @@ func _make_card(lit: bool) -> Dictionary:
 	xp.low_at = -1.0
 	xp.custom_minimum_size.y = 4
 	box.add_child(xp)
-	var wild := UiKit.label("", 13, UiKit.LIT)
-	box.add_child(wild)
+	var pow := Gauge.new()
+	pow.grows = false
+	pow.color = Color("7fa8ff")
+	pow.low_at = -1.0
+	pow.custom_minimum_size.y = 6
+	box.add_child(pow)
 	var info := UiKit.label("", 13, UiKit.MUTED)
 	box.add_child(info)
-	var cond := UiKit.label("", 14, UiKit.BAD)
-	box.add_child(cond)
-	return {"card": card, "name": name, "hp": hp, "xp": xp, "wild": wild, "info": info, "cond": cond}
+	var status := UiKit.label("", 14, UiKit.BAD)
+	box.add_child(status)
+	return {"card": card, "name": name, "hp": hp, "xp": xp, "pow": pow, "info": info, "status": status}
 
 
-func _update_card(k: Dictionary, c: Dictionary) -> void:
+func _update_card(k: Dictionary, c: Dictionary, underground := false) -> void:
 	var downed: bool = c.state == "downed"
 	var s: Dictionary = c.sheet
-	k.name.text = "%s  Lv %d%s" % [c.name, Growth.level(s), "  (down!)" if downed else ""]
+	k.name.text = "%s  Lv %d%s" % [c.name, Growth.level(s), "  (fallen!)" if downed else ""]
 	k.name.add_theme_color_override("font_color", UiKit.BAD if downed else UiKit.TEXT)
 	k.hp.set_values(float(c.hp), float(c.hpMax))
 	k.xp.set_values(Growth.progress(s), 1.0)
-	k.wild.text = "Wild " + "●".repeat(int(c.wild)) + "○".repeat(maxi(0, int(c.wildMax) - int(c.wild)))
-	var cap := Zone.max_hp(c)
-	k.info.text = "Hurt: can't heal past %d" % cap if cap < int(c.hpMax) else ""
-	k.info.visible = k.info.text != ""
-	k.cond.text = ", ".join(c.cond.map(func(x): return String(x).capitalize()))
-	k.cond.visible = k.cond.text != ""
+	k.pow.set_values(float(c.get("pow", 0)), float(maxi(1, int(c.get("powMax", 1)))))
+	k.info.text = "Life %d/%d · POW %d/%d" % [int(c.hp), int(c.hpMax), int(c.get("pow", 0)), int(c.get("powMax", 0))]
+	var notes: Array = c.get("status", {}).keys().map(func(x): return WorldDef.STATUSES[x].name)
+	if underground and not downed:
+		# The belly: how far this POW will carry you before hunger bites.
+		var left := int(int(c.get("pow", 0)) * Zone.BELLY_STEP - float(c.get("belly", 0.0)))
+		if int(c.get("pow", 0)) <= 0:
+			notes.push_front("Starving!")
+		else:
+			k.info.text += " · ~%d steps" % maxi(0, left)
+	k.status.text = ", ".join(notes)
+	k.status.visible = k.status.text != ""
 
 
 # ---------------------------------------------------------------- talk
@@ -620,40 +631,3 @@ func talk_reply(text: String) -> void:
 
 func close_talk() -> void:
 	_talk.visible = false
-
-
-# ---------------------------------------------------------------- camp
-
-func open_camp(z: Dictionary, where := "Camp") -> void:
-	UiKit.clear(_camp)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	_camp.add_child(box)
-	box.add_child(UiKit.label(where, 22, UiKit.LIT))
-	box.add_child(UiKit.label("Night falls, and the Vale moves on while you sleep. One thing each before bed.", 15, UiKit.MUTED))
-	var pickers := {}
-	for id in z.order:
-		var c: Dictionary = z.creatures[id]
-		var row := HBoxContainer.new()
-		var who := UiKit.label(c.name, 16)
-		who.custom_minimum_size = Vector2(80, 0)
-		row.add_child(who)
-		var labels: Array = CAMP_OPTIONS.map(func(o): return o[1])
-		var best := 4  # the journal, unless something needs mending
-		for cond in ["hurt", "sick", "tired", "angry"]:
-			if c.cond.has(cond):
-				best = {"tired": 0, "hurt": 1, "sick": 2, "angry": 3}[cond]
-				break
-		var pick := UiKit.option(labels, best)
-		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(pick)
-		box.add_child(row)
-		pickers[id] = pick
-	box.add_child(UiKit.button("Not yet", func(): _camp.visible = false))
-	box.add_child(UiKit.button("Sleep until morning", func():
-		var choices := {}
-		for id in pickers:
-			choices[id] = CAMP_OPTIONS[pickers[id].selected][0]
-		_camp.visible = false
-		camp_done.emit(choices)))
-	_camp.visible = true

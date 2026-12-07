@@ -1,9 +1,9 @@
 class_name Scenery
 extends Node3D
-## Builds and dresses whichever place of the Vale the party is in: lighting
+## Builds and dresses whichever place of the world the party is in: lighting
 ## and atmosphere, ground, the edge of the map and its exits, the dressing
 ## that makes each place itself, and models for every person, foe and
-## object in ValeDef. Presentation only.
+## object in WorldDef. Presentation only.
 ##
 ## Lighting follows Homeland's cheap-but-lovely recipe: no skybox, a flat
 ## background colour that the depth fog fades into, a world light, and a
@@ -14,14 +14,14 @@ const W := "res://assets/kaykit/world/"
 const S := 3.8  # scenery models are board-game sized; this brings them to character scale
 ## Background/fog colour, ambient colour and energy, moonlight energy, fog start.
 const PALETTES := {
-	"hollow": {"bg": Color("2b2643"), "amb": Color("7a7399"), "amb_e": 0.85, "moon": 0.55, "fog": 84.0},
+	"town": {"bg": Color("2b2643"), "amb": Color("7a7399"), "amb_e": 0.85, "moon": 0.55, "fog": 84.0},
 	"road": {"bg": Color("161c33"), "amb": Color("4a5884"), "amb_e": 0.7, "moon": 0.4, "fog": 82.0},
-	"storm": {"bg": Color("1c2331"), "amb": Color("55617a"), "amb_e": 0.6, "moon": 0.22, "fog": 76.0},
 	"dark": {"bg": Color("0e1222"), "amb": Color("3d4870"), "amb_e": 0.65, "moon": 0.22, "fog": 78.0},
-	"rise": {"bg": Color("1d2440"), "amb": Color("6a74a8"), "amb_e": 0.8, "moon": 0.5, "fog": 86.0},
-	"mill": {"bg": Color("27384a"), "amb": Color("7d95ad"), "amb_e": 0.9, "moon": 0.6, "fog": 84.0},
-	"barrows": {"bg": Color("1d2e2a"), "amb": Color("6a8a80"), "amb_e": 0.8, "moon": 0.42, "fog": 78.0},
-	"mire": {"bg": Color("2a3a33"), "amb": Color("6f8a78"), "amb_e": 0.75, "moon": 0.3, "fog": 74.0},
+	"altar": {"bg": Color("1d2440"), "amb": Color("6a74a8"), "amb_e": 0.8, "moon": 0.5, "fog": 86.0},
+	"farm": {"bg": Color("27384a"), "amb": Color("7d95ad"), "amb_e": 0.9, "moon": 0.6, "fog": 84.0},
+	"hills": {"bg": Color("1d2e2a"), "amb": Color("6a8a80"), "amb_e": 0.8, "moon": 0.42, "fog": 78.0},
+	"marsh": {"bg": Color("2a3a33"), "amb": Color("6f8a78"), "amb_e": 0.75, "moon": 0.3, "fog": 74.0},
+	"cave": {"bg": Color("0b0a10"), "amb": Color("5a5470"), "amb_e": 0.75, "moon": 0.12, "fog": 60.0},
 }
 const TREES := ["decoration/nature/tree_single_A.gltf", "decoration/nature/tree_single_B.gltf"]
 
@@ -105,9 +105,7 @@ func _apply(bg: Color, amb: Color, amb_e: float, moon_e: float, fog: float) -> v
 ## Which palette belongs where the player is standing.
 func palette_at(z: Dictionary, pos: Vector2) -> String:
 	var def: Dictionary = z.def
-	if Zone.in_storm(z, pos):
-		return "storm"
-	if def.has("dark_from") and pos.y < float(def.dark_from) and not Vale.flag(z.vale, def.lit_by):
+	if def.has("dark_from") and pos.y < float(def.dark_from) and not WorldState.flag(z.world, def.lit_by):
 		return "dark"
 	return def.palette
 
@@ -234,11 +232,13 @@ func build_map(z: Dictionary) -> Dictionary:
 		_avoid.append([Zone._v2(t.pos), 3.5])
 	if _def.has("clearing"):
 		_avoid.append([Vector2(_def.clearing[0], _def.clearing[1]), float(_def.clearing[2]) + 1.0])
-	_build_ground(z)
-	_build_edges(z)
-	call("_dress_" + z.map, z)
+	if _def.has("grid"):
+		_build_cave(z)
+	else:
+		_build_ground(z)
+		_build_edges(z)
+		call("_dress_" + z.map, z)
 	_build_things(z)
-	_build_weather(z)
 	set_palette(_def.palette, true)
 	return site
 
@@ -309,11 +309,11 @@ void fragment() {
 	if _def.has("brook"):
 		m.set_shader_parameter("has_brook", 1.0)
 		m.set_shader_parameter("brook_z", float(_def.brook))
-	if _def.palette == "mire":
+	if _def.palette == "marsh":
 		m.set_shader_parameter("bog", 1.0)
 		m.set_shader_parameter("grass_a", Color("4a5a36"))
 		m.set_shader_parameter("grass_b", Color("2e3d2a"))
-	if _def.palette == "barrows":
+	if _def.palette == "hills":
 		m.set_shader_parameter("grass_a", Color("4f6a44"))
 		m.set_shader_parameter("grass_b", Color("33463a"))
 	var b: Array = _def.bounds
@@ -375,7 +375,7 @@ func _build_edges(_z: Dictionary) -> void:
 			if not near_gap:
 				for row in 3:
 					var p := a + dir * (s + _rng.randf_range(-0.6, 0.6)) + out * (1.0 + row * 2.4 + _rng.randf_range(0, 1.2))
-					var kind: String = TREES[_rng.randi() % 2] if _def.palette != "barrows" or _rng.randf() < 0.5 else "decoration/nature/tree_single_A_cut.gltf"
+					var kind: String = TREES[_rng.randi() % 2] if _def.palette != "hills" or _rng.randf() < 0.5 else "decoration/nature/tree_single_A_cut.gltf"
 					model(kind, Vector3(p.x, 0, p.y), _rng.randf() * TAU, _rng.randf_range(4.0, 5.6))
 			s += _rng.randf_range(1.7, 2.5)
 	# Hills and crags far out, fading into the fog.
@@ -435,7 +435,7 @@ func _scatter(count: int, kinds: Array, scale_range := Vector2(3.6, 5.4), solid 
 
 # ---------------------------------------------------------------- dressing
 
-func _dress_hollow(z: Dictionary) -> void:
+func _dress_town(z: Dictionary) -> void:
 	var homes := [
 		["buildings/blue/building_home_A_blue.gltf", -8.0, 5.5], ["buildings/blue/building_tavern_blue.gltf", -10.0, -3.5],
 		["buildings/blue/building_home_B_blue.gltf", 9.0, 4.5], ["buildings/blue/building_well_blue.gltf", 4.0, -2.0],
@@ -452,13 +452,13 @@ func _dress_hollow(z: Dictionary) -> void:
 		else:
 			wall(Vector3(2.6, 3, 2.6), p + Vector3(0, 1.5, 0), face)
 		_avoid.append([Vector2(p.x, p.z), 3.0])
-	label("The Lantern Inn", Vector3(-10.0, 4.2, -3.5), 38)
-	# The great lantern tree on the green: lantern-light travel once the
-	# Waystone burns again.
-	var tp := Zone._v2(_thing("lamptree_pos", [-1.5, 0.5]))
+	label("Healer", Vector3(-10.0, 4.2, -3.5), 38)
+	# The town lamp on the green: travel by lamp once the altar burns
+	# (Homeland's hub lamps, opened by visiting a place's altar).
+	var tp := Zone._v2(_thing("lamp", [-2.5, 4.5]))
 	model("decoration/nature/tree_single_B.gltf", Vector3(tp.x, 0, tp.y), 0.4, 5.0)
 	wall(Vector3(0.9, 3, 0.9), Vector3(tp.x, 1.5, tp.y))
-	var lit := Vale.flag(z.vale, "waystoneLit")
+	var lit := WorldState.flag(z.world, "altarLit")
 	for o in [Vector3(0.8, 3.1, 0.2), Vector3(-0.7, 3.4, 0.6), Vector3(0.2, 3.8, -0.7), Vector3(-0.2, 2.7, 0.9)]:
 		var sm := SphereMesh.new()
 		sm.radius = 0.15
@@ -485,7 +485,7 @@ func _dress_hollow(z: Dictionary) -> void:
 
 func _dress_road(z: Dictionary) -> void:
 	var d: Dictionary = _def
-	var lit := Vale.flag(z.vale, d.lit_by)
+	var lit := WorldState.flag(z.world, d.lit_by)
 	var spec: Array = d.lanterns
 	var i := 0
 	var lz: float = spec[0]
@@ -494,10 +494,7 @@ func _dress_road(z: Dictionary) -> void:
 		lanterns.append(lantern(Vector3(side * 3.0, 0, lz), lit or lz > float(d.dark_from)))
 		lz -= float(spec[2])
 		i += 1
-	for p in d.weather.shelters:
-		var face := PI / 2 if float(p[0]) < 0 else -PI / 2
-		model("decoration/props/tent.gltf", Vector3(p[0], 0, p[1]), face, 5.2)
-	# Gravel's bridge over the brook.
+	# The gatekeeper's bridge over the stream.
 	var gz := -65.0
 	mesh(_plane(Vector2(80, 3.0)), Vector3(0, 0.03, gz), _water_mat())
 	model("buildings/neutral/building_bridge_A.gltf", Vector3(0, -0.3, gz), 0.0, 3.0)
@@ -508,40 +505,22 @@ func _dress_road(z: Dictionary) -> void:
 	_scatter(46, TREES + ["decoration/nature/rock_single_C.gltf", "decoration/nature/trees_A_small.gltf"])
 
 
-func _dress_rise(z: Dictionary) -> void:
-	var lit := Vale.flag(z.vale, "waystoneLit")
+func _dress_altar(z: Dictionary) -> void:
+	var lit := WorldState.flag(z.world, "altarLit")
 	model("decoration/nature/rock_single_B.gltf", Vector3(0, 0, -4), 0.6, 9.0)
 	var stone := lantern(Vector3(0, 0, -4), lit, 4.2, true)
-	site.waystone_lamp = stone
-	label("The Waystone", Vector3(0, 6.4, -4), 46)
+	site.altar_lamp = stone
+	label("Altar", Vector3(0, 6.4, -4), 46)
 	wall(Vector3(2.2, 3, 2.2), Vector3(0, 1.5, -4))
-	var camp := Node3D.new()
-	camp.position = Vector3(0, 0, 1.5)
-	_root.add_child(camp)
-	model("decoration/props/tent.gltf", Vector3(-2.6, 0, 0.2), 0.5, 4.5, camp)
-	model("decoration/props/resource_lumber.gltf", Vector3(0, 0, 0), 0.0, 1.6, camp)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = 0.3
-	cone.height = 0.7
-	mesh(cone, Vector3(0, 0.55, 0), World.glow(Color("ff8a3d"), 4.0), camp)
-	var fire := OmniLight3D.new()
-	fire.position = Vector3(0, 1, 0)
-	fire.light_color = Color("ff9a4d")
-	fire.light_energy = 3.0
-	fire.omni_range = 9
-	camp.add_child(fire)
-	camp.visible = lit
-	site.camp_fire = camp
 	_scatter(14, ["decoration/nature/rock_single_A.gltf", "decoration/nature/rock_single_D.gltf"] + TREES, Vector2(4.0, 6.0))
 
 
-func _dress_mill(z: Dictionary) -> void:
+func _dress_farm(z: Dictionary) -> void:
 	var bz: float = _def.brook
-	var turning := Vale.flag(z.vale, "jamCleared")
+	var turning := WorldState.flag(z.world, "jamCleared")
 	model("buildings/blue/building_watermill_blue.gltf", Vector3(9, 0, bz - 2.6), PI, S)
 	wall(Vector3(3, 3, 3), Vector3(9, 1.5, bz - 2.6))
-	label("Brookmill", Vector3(9, 4.4, bz - 2.6), 38)
+	label("Mill", Vector3(9, 4.4, bz - 2.6), 38)
 	# The wheel itself, turning once the brook runs free.
 	var wheel := Node3D.new()
 	wheel.position = Vector3(11.4, 1.1, bz - 1.2)
@@ -572,8 +551,8 @@ func _dress_mill(z: Dictionary) -> void:
 	_scatter(30, TREES + ["decoration/nature/trees_A_small.gltf", "decoration/nature/rock_single_C.gltf"])
 
 
-func _dress_barrows(z: Dictionary) -> void:
-	var quiet := Vale.flag(z.vale, "bonesDone")
+func _dress_hills(z: Dictionary) -> void:
+	var quiet := WorldState.flag(z.world, "gravesDone")
 	# The great barrow, and the smaller mounds of lesser dead.
 	model("decoration/nature/hill_single_A.gltf", Vector3(-18, -0.3, -9), 0.3, 8.0)
 	wall(Vector3(9, 3, 7), Vector3(-18, 1.5, -9))
@@ -612,11 +591,11 @@ func _dress_barrows(z: Dictionary) -> void:
 	_scatter(18, ["decoration/nature/tree_single_A_cut.gltf", "decoration/nature/tree_single_B_cut.gltf", "decoration/nature/rock_single_E.gltf"] + TREES)
 
 
-func _dress_mire(_z: Dictionary) -> void:
-	# Nettle's hut, Rook's camp, and the lanterns that keep the mist off.
+func _dress_marsh(_z: Dictionary) -> void:
+	# The merchant's hut and the thief's camp.
 	model("buildings/blue/building_home_B_blue.gltf", Vector3(-9.5, 0, 11.5), PI * 0.9)
 	wall(Vector3(2.6, 3, 2.6), Vector3(-9.5, 1.5, 11.5))
-	label("Nettle's", Vector3(-9.5, 4.0, 11.5), 36)
+	label("Merchant", Vector3(-9.5, 4.0, 11.5), 36)
 	model("decoration/props/tent.gltf", Vector3(12.5, 0, -10), -0.6, 4.5)
 	model("decoration/props/crate_A_small.gltf", Vector3(8.8, 0, -9.6), 0.3, 3.0)
 	var cone := CylinderMesh.new()
@@ -630,9 +609,8 @@ func _dress_mire(_z: Dictionary) -> void:
 	fire.light_energy = 2.5
 	fire.omni_range = 7
 	_root.add_child(fire)
-	for p in _def.weather.shelters:
-		if Vector2(p[0], p[1]).distance_to(Vector2(9, -5)) > 1.0:
-			lanterns.append(lantern(Vector3(p[0], 0, p[1]), true))
+	for p in [Vector3(-6, 0, 4), Vector3(-14, 0, -2), Vector3(4, 0, -4)]:
+		lanterns.append(lantern(p, true))
 	for i in 30:
 		var p := Vector2(_rng.randf_range(-22, 22), _rng.randf_range(-18, 18))
 		if _clear_of(p, -1.5):
@@ -644,7 +622,7 @@ func _dress_mire(_z: Dictionary) -> void:
 
 func _thing(_key: String, fallback: Array) -> Array:
 	for t in _def.things:
-		if t.id == "lamptree":
+		if t.id == _key:
 			return t.pos
 	return fallback
 
@@ -682,6 +660,8 @@ func _build_things(z: Dictionary) -> void:
 			"monster":
 				site[c.id] = make_monster(c)
 				site[c.id].position = at
+			"use":
+				thing_node(c)
 			"obstacle":
 				var n := Node3D.new()
 				n.position = at
@@ -699,11 +679,108 @@ func _build_things(z: Dictionary) -> void:
 					site["wall_" + c.id] = wall(Vector3(width, 3, 1.2), at + Vector3(0, 1.5, -0.2))
 
 
+# ---------------------------------------------------------------- caves
+
+## A generated floor (core/floor_gen.gd): a rock floor, rock walls wherever
+## rock meets open ground (solid, merged into runs), a light in each room,
+## and the ways out marked on the ground.
+func _build_cave(_z: Dictionary) -> void:
+	var g: Dictionary = _def.grid
+	var tile: float = g.tile
+	var b: Array = _def.bounds
+	var floor_mat := World.mat(Color("3b3542"))
+	var rock_mat := World.mat(Color("221e29"))
+	var top_mat := World.mat(Color("4a4252"))
+	var ground := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(b[2] + 20, b[3] + 20)
+	ground.mesh = pm
+	ground.position = Vector3(b[0] + b[2] / 2.0, 0, b[1] + b[3] / 2.0)
+	ground.material_override = floor_mat
+	_root.add_child(ground)
+	# Rock that touches open ground becomes wall, merged along each row.
+	var h := 2.2
+	for y in int(g.h):
+		var x := 0
+		while x < int(g.w):
+			if not _edge_rock(Vector2i(x, y)):
+				x += 1
+				continue
+			var x1 := x
+			while x1 + 1 < int(g.w) and _edge_rock(Vector2i(x1 + 1, y)):
+				x1 += 1
+			var n := x1 - x + 1
+			var c := FloorGen.centre(_def, Vector2i(x, y)).lerp(FloorGen.centre(_def, Vector2i(x1, y)), 0.5)
+			wall(Vector3(n * tile, 3, tile), Vector3(c.x, 1.5, c.y))
+			mesh(box(Vector3(n * tile, h, tile)), Vector3(c.x, h / 2.0, c.y), rock_mat)
+			mesh(box(Vector3(n * tile, 0.08, tile)), Vector3(c.x, h + 0.04, c.y), top_mat)
+			x = x1 + 1
+	# Loose rocks along the walls, and a warm light in every room.
+	for r in _def.get("rooms", []):
+		var mid := FloorGen.centre(_def, Vector2i(int(r[0]) + int(r[2]) / 2, int(r[1]) + int(r[3]) / 2))
+		var light := OmniLight3D.new()
+		light.position = Vector3(mid.x, 3.2, mid.y)
+		light.light_color = Color("ffcf8a")
+		light.light_energy = 1.4
+		light.omni_range = maxf(float(r[2]), float(r[3])) * tile * 0.8
+		_root.add_child(light)
+		for i in 3:
+			var cx := int(r[0]) + _rng.randi() % int(r[2])
+			var cy: int = int(r[1]) if _rng.randf() < 0.5 else int(r[1]) + int(r[3]) - 1
+			var p := FloorGen.centre(_def, Vector2i(cx, cy)) + Vector2(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.6, 0.6))
+			if _clear_of(p, 1.0):
+				model("decoration/nature/rock_single_%s.gltf" % ["A", "B", "C", "D", "E"][_rng.randi() % 5],
+					Vector3(p.x, 0, p.y), _rng.randf() * TAU, _rng.randf_range(1.6, 2.4))
+	for e in _def.exits:
+		var p := Zone._v2(e.pos)
+		if e.get("stairs", false):
+			model("decoration/props/ladder.gltf", Vector3(p.x, 0, p.y - 0.6), 0.0, 3.0)
+		var ring := TorusMesh.new()
+		ring.inner_radius = 1.0
+		ring.outer_radius = 1.12
+		var rr := mesh(ring, Vector3(p.x, 0.04, p.y), World.glow(Color("9fd6ff") if e.get("stairs", false) else Color("ffe2a8"), 1.2))
+		rr.scale = Vector3(1, 0.2, 1)
+		site["exit_" + e.id] = rr
+		label(e.label, Vector3(p.x, 2.2, p.y), 34)
+
+
+## A thing you use that has a look of its own: a floor's cache, or a pack
+## someone left behind (with a glow, so it can be found again).
+func thing_node(c: Dictionary) -> void:
+	var t: Dictionary = c.thing
+	var at := Vector3(c.pos.x, 0, c.pos.y)
+	match t.get("look", ""):
+		"cache":
+			site[c.id] = model("decoration/props/crate_A_small.gltf", at, _rng.randf() * TAU, 2.6)
+		"pack":
+			var n := Node3D.new()
+			n.position = at
+			_root.add_child(n)
+			model("decoration/props/bucket_arrows.gltf", Vector3.ZERO, _rng.randf() * TAU, 2.4, n)
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.7
+			ring.outer_radius = 0.8
+			var r := mesh(ring, Vector3(0, 0.04, 0), World.glow(Color("f2c14e"), 1.6), n)
+			r.scale = Vector3(1, 0.2, 1)
+			label(t.name, Vector3(0, 1.6, 0), 30, n)
+			site[c.id] = n
+
+
+func _edge_rock(c: Vector2i) -> bool:
+	if FloorGen.open_cell(_def, c):
+		return false
+	for dy in [-1, 0, 1]:
+		for dx in [-1, 0, 1]:
+			if FloorGen.open_cell(_def, c + Vector2i(dx, dy)):
+				return true
+	return false
+
+
 func make_monster(c: Dictionary) -> Puppet:
-	var st: Dictionary = ValeDef.MONSTERS[c.type]
+	var st: Dictionary = WorldDef.MONSTERS[c.type]
 	var folder := "monsters" if String(st.look).begins_with("Skeleton") else "characters"
 	var p := Puppet.make("res://assets/kaykit/%s/%s.glb" % [folder, st.look], st.get("gear", []), float(st.height))
-	if c.type == "bones":
+	if c.type == "skeleton":
 		_attach(p, "handslot.r", "res://assets/kaykit/gear/sword_1handed.gltf")
 	if folder == "monsters":
 		p.idle_anim = "Idle_Combat" if p.anim.has_animation("Idle_Combat") else "Idle"
@@ -724,7 +801,7 @@ func _face_toward_center(pos: Vector2) -> float:
 	var b: Array = _def.bounds
 	var center := Vector2(b[0] + b[2] / 2.0, b[1] + b[3] / 2.0)
 	var to := center - pos
-	if _def.palette == "road" or _def.palette == "storm":
+	if _def.palette == "road":
 		to = Vector2(0, 1)
 	return atan2(to.x, to.y)
 
@@ -739,84 +816,3 @@ func _attach(p: Puppet, bone: String, gltf: String) -> void:
 	att.add_child(g)
 	for m: MeshInstance3D in g.find_children("*", "MeshInstance3D", true, false):
 		m.layers = 2
-
-
-# ---------------------------------------------------------------- weather
-
-func _build_weather(_z: Dictionary) -> void:
-	var w: Dictionary = _def.get("weather", {})
-	if w.is_empty():
-		return
-	var a: Array = w.area
-	var center := Vector3(a[0] + a[2] / 2.0, 0, a[1] + a[3] / 2.0)
-	if w.kind == "storm":
-		var rain := CPUParticles3D.new()
-		rain.amount = 700
-		rain.lifetime = 0.9
-		rain.position = center + Vector3(0, 10, 0)
-		rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		rain.emission_box_extents = Vector3(a[2] / 2.0, 0.5, a[3] / 2.0 + 3)
-		rain.direction = Vector3(0.1, -1, 0)
-		rain.spread = 3
-		rain.gravity = Vector3(0, -22, 0)
-		rain.initial_velocity_min = 10
-		rain.initial_velocity_max = 12
-		rain.mesh = box(Vector3(0.025, 0.45, 0.025))
-		var rmat := World.mat(Color("a9bde0"))
-		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rain.material_override = rmat
-		_root.add_child(rain)
-		var streaks := CPUParticles3D.new()
-		streaks.amount = 120
-		streaks.lifetime = 0.7
-		streaks.position = Vector3(2, 1.2, a[1])
-		streaks.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		streaks.emission_box_extents = Vector3(8, 1, 2)
-		streaks.direction = Vector3(-0.2, 0, 1)
-		streaks.spread = 5
-		streaks.gravity = Vector3.ZERO
-		streaks.initial_velocity_min = 22
-		streaks.initial_velocity_max = 28
-		streaks.mesh = box(Vector3(0.03, 0.03, 1.4))
-		var smat := World.mat(Color("dfe8f5"))
-		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		streaks.material_override = smat
-		streaks.emitting = false
-		_root.add_child(streaks)
-		site.rain = rain
-		site.streaks = streaks
-	else:
-		# Mist: slow, soft puffs drifting low over the bog.
-		var mist := CPUParticles3D.new()
-		mist.amount = 90
-		mist.lifetime = 9.0
-		mist.preprocess = 9.0
-		mist.position = center + Vector3(0, 0.6, 0)
-		mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		mist.emission_box_extents = Vector3(a[2] / 2.0, 0.3, a[3] / 2.0)
-		mist.direction = Vector3(1, 0, 0.3)
-		mist.spread = 30
-		mist.gravity = Vector3.ZERO
-		mist.initial_velocity_min = 0.3
-		mist.initial_velocity_max = 0.8
-		mist.scale_amount_min = 2.5
-		mist.scale_amount_max = 4.5
-		var q := QuadMesh.new()
-		q.size = Vector2(1, 1)
-		mist.mesh = q
-		var mm := StandardMaterial3D.new()
-		mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		mm.albedo_color = Color(0.8, 0.88, 0.82, 0.13)
-		var g := Gradient.new()
-		g.set_color(0, Color(1, 1, 1, 1))
-		g.set_color(1, Color(1, 1, 1, 0))
-		var gt := GradientTexture2D.new()
-		gt.gradient = g
-		gt.fill = GradientTexture2D.FILL_RADIAL
-		gt.fill_from = Vector2(0.5, 0.5)
-		gt.fill_to = Vector2(0.5, 0.0)
-		mm.albedo_texture = gt
-		mist.material_override = mm
-		_root.add_child(mist)

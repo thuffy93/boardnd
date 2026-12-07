@@ -6,15 +6,13 @@ extends Node
 ## - Hosting: as solo, plus an ENet server so friends can join the world.
 ## - Joining: only a Client, talking to someone else's host over ENet.
 ##
-## The presentation (World) only sees the Client: `zone` and `vale` are its
+## The presentation (World) only sees the Client: `zone` and `story` are its
 ## mirrors, `request()` goes through it, and `events` carries what the host
 ## said. Like Homeland's host the world is saved while it runs.
 
 signal events(evs: Array)
 signal status(text: String)
 
-const PARTY_PATH := "res://content/sample_party.json"
-const GUESTS_PATH := "res://content/guests.json"
 const TICK := 1.0 / Zone.TICK_RATE
 const PORT := 9003  # Homeland's world host listened on 9003 too
 const LOCAL := 1  # the host's own client id
@@ -25,7 +23,7 @@ var host: Host
 var client: Client
 var autoplay := false
 var mode := ""  # "", solo, host, join
-var world_name := "vale"
+var world_name := "world"
 var _enet: ENetMultiplayerPeer
 var _acc := 0.0
 var _save_acc := 0.0
@@ -33,8 +31,8 @@ var _ping_acc := 0.0
 
 var zone: Dictionary:
 	get: return client.zone if client else {}
-var vale: Dictionary:
-	get: return client.vale if client else {}
+var story: Dictionary:
+	get: return client.story if client else {}
 var mine: Array:
 	get: return client.mine if client else []
 
@@ -53,8 +51,9 @@ func has_save(name := world_name) -> bool:
 	return FileAccess.file_exists(save_path(name))
 
 
-## Starts (or continues) a world on this console. `listen` opens it to others.
-func start_world(fresh: bool, listen := false, seed := -1) -> Error:
+## Starts (or continues) a world on this console. `listen` opens it to
+## others. A new player starts with one character of class `cls`.
+func start_world(fresh: bool, listen := false, seed := -1, cls := "fighter", char_name := "") -> Error:
 	stop()
 	host = null if fresh else Host.load_from(save_path())
 	if host == null:
@@ -75,14 +74,15 @@ func start_world(fresh: bool, listen := false, seed := -1) -> Error:
 	# Guests' moves reach a listening host over the network: smooth those.
 	client.delay = INTERP_DELAY if mode == "host" else 0.0
 	host.connect_client(LOCAL)
-	var party: Array = [] if host.vale.accounts.has("host") else Json.load_file(PARTY_PATH)
+	var party: Array = [] if host.world.accounts.has("host") else \
+		[WorldDef.new_character("hero", char_name if char_name != "" else WorldDef.CLASSES[cls].name, cls)]
 	client.login("host", party)
 	_flush()
 	return OK
 
 
 ## Joins someone else's world.
-func join(address: String, player_name: String, calling: String) -> Error:
+func join(address: String, player_name: String, cls: String) -> Error:
 	stop()
 	_enet = ENetMultiplayerPeer.new()
 	var err := _enet.create_client(address, PORT)
@@ -92,11 +92,7 @@ func join(address: String, player_name: String, calling: String) -> Error:
 	mode = "join"
 	client = Client.new()
 	client.delay = INTERP_DELAY
-	var guest: Dictionary = {}
-	for s in Json.load_file(GUESTS_PATH):
-		if s.calling == calling:
-			guest = s.duplicate(true)
-	guest.name = player_name
+	var guest := WorldDef.new_character("hero", player_name, cls if WorldDef.CLASSES.has(cls) else "fighter")
 	_enet.peer_connected.connect(func(_id):
 		client.login(player_name, [guest])
 		status.emit("Connected. Entering the world..."))

@@ -87,6 +87,19 @@ func menu_input(action: String) -> bool:
 	return true
 
 
+## A tap or click: on a row chooses it ("hit"); elsewhere on the panel does
+## nothing ("ring"); off the panel backs out ("miss").
+func menu_point(pos: Vector2) -> String:
+	for i in _labels.size():
+		if _labels[i].get_global_rect().has_point(pos):
+			if i != selected:
+				selected = i
+				_show()
+			menu_input("ok")
+			return "hit"
+	return "ring" if get_global_rect().has_point(pos) else "miss"
+
+
 func _move(d: int) -> void:
 	if rows.size() < 2:
 		return

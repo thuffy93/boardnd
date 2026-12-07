@@ -18,6 +18,12 @@ const KEYS := {
 	"cancel": [KEY_ESCAPE, KEY_BACKSPACE, KEY_R, KEY_L],
 }
 
+const PADS := {
+	"left": [JOY_BUTTON_DPAD_LEFT], "right": [JOY_BUTTON_DPAD_RIGHT],
+	"up": [JOY_BUTTON_DPAD_UP], "down": [JOY_BUTTON_DPAD_DOWN],
+	"ok": [JOY_BUTTON_A], "cancel": [JOY_BUTTON_B],
+}
+
 var menus: Array = []
 var _repeat := InputRepeat.new()
 var _acc := 0.0
@@ -88,6 +94,33 @@ func step(down: Dictionary) -> void:
 				return
 
 
+## Taps and clicks go to the menu on top. Off the menu backs out, unless
+## the menu won't be cancelled; a right click is cancel.
+func _input(event: InputEvent) -> void:
+	if menus.is_empty():
+		return
+	var pos: Variant = null
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_RIGHT:
+			_send("cancel")
+			get_viewport().set_input_as_handled()
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			pos = event.position
+	elif event is InputEventScreenTouch and event.pressed \
+			and not ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true):
+		pos = event.position
+	if pos == null:
+		return
+	var m := top()
+	if not m.has_method("menu_point"):
+		return
+	var got: String = m.menu_point(pos)
+	if got == "miss":
+		_send("cancel")
+	get_viewport().set_input_as_handled()
+
+
 func _send(action: String) -> void:
 	var m := top()
 	var handled: bool = m.menu_input(action) if m.has_method("menu_input") else false
@@ -103,7 +136,8 @@ func _process(delta: float) -> void:
 		_acc -= STEP
 		var down := {}
 		for action in KEYS:
-			down[action] = KEYS[action].any(func(k): return Input.is_physical_key_pressed(k))
+			down[action] = KEYS[action].any(func(k): return Input.is_physical_key_pressed(k)) \
+				or PADS[action].any(func(b): return Input.is_joy_button_pressed(0, b))
 		step(down)
 		if menus.is_empty():
 			_acc = 0.0

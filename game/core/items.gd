@@ -2,14 +2,14 @@ class_name Items
 extends RefCounted
 ## Bags and gear on a Quester's sheet (pure data, like the rest of core/).
 ##
-## sheet.bag is a list of item ids (at most ValeDef.BAG_SIZE); sheet.gear is
+## sheet.bag is a list of item ids (at most WorldDef.BAG_SIZE); sheet.gear is
 ## {weapon, shield, charm} -> item id or "". Homeland's item kinds: weapons,
 ## shields and charms are worn; "use" items are consumed; valuables are only
 ## for selling, and are never lost.
 
 
 static func def(id: String) -> Dictionary:
-	return ValeDef.ITEMS.get(id, {})
+	return WorldDef.ITEMS.get(id, {})
 
 
 static func bag(s: Dictionary) -> Array:
@@ -25,12 +25,12 @@ static func gear(s: Dictionary) -> Dictionary:
 
 
 static func is_wearable(id: String) -> bool:
-	return def(id).get("kind", "") in ValeDef.SLOTS
+	return def(id).get("kind", "") in WorldDef.SLOTS
 
 
 ## Adds an item to the bag. False if the bag is full.
 static func add(s: Dictionary, id: String) -> bool:
-	if bag(s).size() >= ValeDef.BAG_SIZE:
+	if bag(s).size() >= WorldDef.BAG_SIZE:
 		return false
 	bag(s).append(id)
 	return true
@@ -59,18 +59,26 @@ static func equip(s: Dictionary, id: String) -> bool:
 
 static func unequip(s: Dictionary, slot: String) -> bool:
 	var id: String = gear(s).get(slot, "")
-	if id == "" or bag(s).size() >= ValeDef.BAG_SIZE:
+	if id == "" or bag(s).size() >= WorldDef.BAG_SIZE:
 		return false
 	gear(s)[slot] = ""
 	bag(s).append(id)
 	return true
 
 
+## Statuses something worn keeps off.
+static func wards(s: Dictionary) -> Array:
+	var out: Array = []
+	for slot in WorldDef.SLOTS:
+		out.append_array(def(gear(s).get(slot, "")).get("ward", []))
+	return out
+
+
 ## The sum of a stat over everything worn (multipliers multiply).
 static func bonus(s: Dictionary, stat: String) -> float:
-	var mult := stat in ["parry", "exp", "shelter"]
+	var mult := stat in ["parry", "exp"]
 	var total := 1.0 if mult else 0.0
-	for slot in ValeDef.SLOTS:
+	for slot in WorldDef.SLOTS:
 		var it := def(gear(s).get(slot, ""))
 		if it.has(stat):
 			total = total * float(it[stat]) if mult else total + float(it[stat])
@@ -86,7 +94,7 @@ static func change(s: Dictionary, id: String) -> Dictionary:
 	bag(after).append(id)
 	equip(after, id)
 	var out := {}
-	for k in ["atk", "dmg", "def", "spd", "life", "parry", "exp", "shelter"]:
+	for k in ["life", "pow", "power", "speed", "wisdom", "def", "parry", "exp"]:
 		var d := bonus(after, k) - bonus(s, k)
 		if absf(d) > 0.001:
 			out[k] = d

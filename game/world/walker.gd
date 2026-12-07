@@ -1,17 +1,11 @@
 class_name Walker
 extends CharacterBody3D
-## A Quester in the world. The one you control moves by keys or click/tap;
+## A character in the world. The one you control moves by keys or click/tap;
 ## the others are companions (driven by World's companion AI, the way other
 ## players' consoles would drive them). The host decides what happens; this
 ## only performs it, through a Puppet: swings, flinches, blocking, lying down.
 
 const HEIGHT := 1.25
-## How each calling looks: model and the gear it carries.
-const LOOKS := {
-	"warden": {"model": "Knight", "gear": ["1H_Sword", "Round_Shield"], "attack": "1H_Melee_Attack_Chop"},
-	"scout": {"model": "Rogue_Hooded", "gear": ["Knife", "Knife_Offhand"], "attack": "Dualwield_Melee_Attack_Stab"},
-	"herbalist": {"model": "Mage", "gear": ["2H_Staff"], "attack": "1H_Melee_Attack_Chop"},
-}
 const DEFAULT_LOOK := {"model": "Barbarian", "gear": ["1H_Axe"], "attack": "1H_Melee_Attack_Chop"}
 
 var quester_id: String
@@ -45,7 +39,9 @@ static func make(q: Dictionary) -> Walker:
 	shape.position.y = 0.55
 	w.add_child(shape)
 
-	w.look = LOOKS.get(q.get("calling", ""), DEFAULT_LOOK)
+	# Each class's look comes from its definition (WorldDef.CLASSES).
+	var cls: Dictionary = WorldDef.CLASSES.get(q.get("class", ""), {})
+	w.look = {"model": cls.look, "gear": cls.gear, "attack": cls.attack} if not cls.is_empty() else DEFAULT_LOOK
 	w.puppet = Puppet.make("res://assets/kaykit/characters/%s.glb" % w.look.model, w.look.gear, HEIGHT)
 	w.add_child(w.puppet)
 

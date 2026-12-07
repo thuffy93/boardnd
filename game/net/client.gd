@@ -12,7 +12,7 @@ extends RefCounted
 var name := ""
 var mine: Array = []  # ids of this player's Questers
 var zone: Dictionary = {}  # the mirror
-var vale: Dictionary = {}  # what the player knows of the world
+var story: Dictionary = {}  # what the player knows of the world
 var pending: Dictionary = {}  # the next zone, held until the screen is dark
 var refused := ""
 var outbox: Array = []
@@ -79,7 +79,7 @@ func receive(msg: Dictionary) -> Array:
 		"welcome":
 			name = msg.name
 			mine = msg.ids
-			vale = msg.vale
+			story = msg.world
 			return [{"t": "welcome"}]
 		"refused":
 			refused = msg.why
@@ -116,7 +116,6 @@ func receive(msg: Dictionary) -> Array:
 			if z.is_empty():
 				return []
 			z.tick = msg.tick
-			z.gust = msg.gust
 			if is_same(z, zone):
 				_sync_clock(float(msg.tick))
 			for id in msg.c:
@@ -129,17 +128,22 @@ func receive(msg: Dictionary) -> Array:
 				if msg.c[id].has("pos") and is_same(z, zone) and not mine.has(id):
 					interp.push(id, float(msg.tick), c.pos, c.get("facing", Vector2(0, 1)))
 			return []
-		"vale":
-			vale = msg.vale
+		"world":
+			story = msg.world
 			if not zone.is_empty():
-				zone.vale = vale
+				zone.world = story
 			return []
 		"ev":
+			for e in msg.evs:
+				if e.t == "hired" and e.owner == name and not mine.has(e.id):
+					mine.append(e.id)
+				elif e.t == "dismissed" and e.owner == name:
+					mine.erase(e.id)
 			# Once the host has moved us on, what it says is about the new place.
 			if not pending.is_empty():
 				var now: Array = []
 				for e in msg.evs:
-					if e.t == "travel" or e.t == "day" or e.t == "ending":
+					if e.t == "travel" or e.t == "ending":
 						now.append(e)
 					else:
 						_held.append(e)
@@ -214,7 +218,7 @@ func _now_or_held(z: Dictionary, evs: Array) -> Array:
 
 func _mirror(msg: Dictionary) -> Dictionary:
 	return {
-		"map": msg.map, "def": ValeDef.MAPS[msg.map], "tick": msg.tick, "gust": msg.gust,
-		"order": msg.order, "creatures": msg.creatures, "vale": msg.vale,
+		"map": msg.map, "def": msg.get("def", WorldDef.MAPS[msg.map]), "tick": msg.tick,
+		"order": msg.order, "creatures": msg.creatures, "world": msg.world,
 		"talking": {}, "camp": {},
 	}
