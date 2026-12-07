@@ -2,15 +2,15 @@ class_name FloatLines
 extends RefCounted
 ## The rules for text floating over creatures, after Homeland's: up to 3
 ## lines per creature; a new line pushes the older ones up 18 px, easing at
-## 2 px a frame; each line lives 120 frames, at 0.8 alpha until its last
-## 100, then fades; damage numbers pop from 28 px to 18 px over 8 frames.
+## 2 px a frame; each line lives 80 frames (Homeland's 120 lingered over a
+## crowded fight), at 0.8 alpha until its last 50, then fades; damage numbers pop from 28 px to 18 px over 8 frames.
 ## Pure bookkeeping, stepped at 30 a second (drawn by FloatLayer).
 
 const MAX_LINES := 3
 const SPACING := 18.0
 const EASE_PX := 2.0
-const LIFE := 120
-const FADE := 100
+const LIFE := 80
+const FADE := 50
 const ALPHA := 0.8  # Homeland's 0xCC
 const POP_FRAMES := 8
 const POP_SIZE := 28.0

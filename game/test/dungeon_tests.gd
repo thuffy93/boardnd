@@ -106,11 +106,11 @@ func _floors_are_seeded_and_sound() -> void:
 
 func _the_cave_joins_the_world() -> void:
 	var v := _world()
-	var z := _open(v, "hills", 1)
+	var z := _open(v, "town", 1)
 	var exit: Dictionary = z.def.exits.filter(func(e): return e.to == "cave1")[0]
 	z.creatures.f.pos = Zone._v2(exit.pos)
 	var ev := Zone.request(z, "f", {"type": "travel"})
-	_check.call(_has(ev, "travel", {"to": "cave1"}) and not ev[0].has("x"), "the hills lead into the cave, to wherever its floor starts")
+	_check.call(_has(ev, "travel", {"to": "cave1"}) and not ev[0].has("x"), "the Pit in town leads down, to wherever its floor starts")
 	z = _open(v, "cave1", 5)
 	_check.call(z.def.has("grid") and z.def.dungeon, "a cave zone is a generated floor")
 	_check.call(z.creatures.f.pos == Zone._v2(z.def.arrive), "you arrive at the floor's start")
@@ -121,7 +121,7 @@ func _the_cave_joins_the_world() -> void:
 	var out: Dictionary = z.def.exits.filter(func(e): return e.id == "out")[0]
 	z.creatures.f.pos = Zone._v2(out.pos)
 	ev = Zone.request(z, "f", {"type": "travel"})
-	_check.call(_has(ev, "travel", {"to": "hills"}) and ev[0].has("x"), "and the way out leads back to the hills")
+	_check.call(_has(ev, "travel", {"to": "town"}) and ev[0].has("x"), "and the way out climbs back to town")
 	# Through a host: the layout travels with the zone picture.
 	var h := Host.new_world(4)
 	h.connect_client(1)

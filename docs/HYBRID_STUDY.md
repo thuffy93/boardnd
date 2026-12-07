@@ -1,7 +1,33 @@
 # Hybrid study: retuning Homeland into a Mystery Dungeon game
 
-Status: **discussion draft** (2026-12-06; revised twice the same day, the second time with research). Nothing
-here is decided.
+Status: **partly carried forward (2026-12-06).** The user moved boardnd to
+a simpler loop: hold hands, dive, grab silly loot, and get out before the
+floor collapses. That loop still draws on Mystery Dungeon. Read this study
+as the source of those genre elements, not as a full description of the
+current game.
+
+The user confirmed these Mystery Dungeon elements carry forward:
+- generated floors and stairs (§7, `core/floor_gen.gd`);
+- faint and rescue: your pack stays where you fell, and a friend can
+  bring it home (§5, §7);
+- the town base and job board;
+- banked loot versus loot you're carrying, which is at risk until you get
+  out.
+
+The pivot, as the parallel session described it, drops turn-based ring
+combat, and stages and incidents.
+
+Lessons that still hold:
+- Hunger was tried and removed (§5 Q2): don't add a survival meter the
+  fiction doesn't set up.
+- One rule set everywhere (§3): a place should feel different through
+  its properties, never through different controls.
+- A clock pushes players to beeline for the exit, so rewards need to sit
+  off the shortest path (§5 Q2). This matters even more for a collapse
+  timer.
+
+The rest is the original draft (revised twice on 2026-12-06, the second
+time with research).
 
 **The approach.** Don't add a Mystery Dungeon layer next to Homeland.
 Instead, retune Homeland's own mechanics until play feels like a

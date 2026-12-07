@@ -13,6 +13,8 @@ static var effects := 0.9
 static var text_speed := 1  # index into TEXT_SPEEDS
 static var fight_zoom := true
 static var fullscreen := false
+## How often each how-to hint has been shown: hints teach, then step aside.
+static var taught := {}
 
 
 static func text_mult() -> float:
@@ -20,7 +22,7 @@ static func text_mult() -> float:
 
 
 static func to_dict() -> Dictionary:
-	return {"music": music, "effects": effects, "text_speed": text_speed, "fight_zoom": fight_zoom, "fullscreen": fullscreen}
+	return {"music": music, "effects": effects, "text_speed": text_speed, "fight_zoom": fight_zoom, "fullscreen": fullscreen, "taught": taught}
 
 
 static func from_dict(d: Dictionary) -> void:
@@ -29,6 +31,8 @@ static func from_dict(d: Dictionary) -> void:
 	text_speed = clampi(int(d.get("text_speed", text_speed)), 0, TEXT_SPEEDS.size() - 1)
 	fight_zoom = bool(d.get("fight_zoom", fight_zoom))
 	fullscreen = bool(d.get("fullscreen", fullscreen))
+	if d.get("taught") is Dictionary:
+		taught = d.taught.duplicate()
 
 
 static func save(path := PATH) -> Error:

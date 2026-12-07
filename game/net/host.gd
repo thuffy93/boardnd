@@ -155,6 +155,8 @@ func _enter_zone(cid: int, map: String, at: Variant, how: String) -> void:
 	acct.map = map
 	if at != null and not FloorGen.walkable(z.def, at):
 		at = null  # a floor rebuilt since you stood there: start at its start
+	if z.def.has("grid") and (how == "fell" or Collapse.gone(z, at if at != null else Zone._v2(z.def.arrive))):
+		at = Collapse.spot(z)  # dropped in from above, or the start has crumbled
 	var evs := Zone.enter(z, acct.sheets, cl.name, at)
 	# Everyone gets the full picture once on arrival (Homeland's object
 	# appearance messages); after that, only what changes. A generated
@@ -163,6 +165,7 @@ func _enter_zone(cid: int, map: String, at: Variant, how: String) -> void:
 		"creatures": _public_all(z), "world": _world_lite()}
 	if z.def.has("grid"):
 		msg.def = z.def.duplicate(true)
+		msg.crumble = Collapse.picture(z)
 	_send(cid, msg)
 	for other in clients:
 		if other != cid and clients[other].state == "in" and clients[other].map == map:
@@ -212,6 +215,7 @@ func _client_named(name: String) -> int:
 func _route(map: String, evs: Array) -> void:
 	if evs.is_empty():
 		return
+	God.earn(world, evs)
 	_to_zone(map, {"t": "ev", "evs": evs})
 	for e in evs:
 		match e.t:
@@ -235,6 +239,31 @@ func _route(map: String, evs: Array) -> void:
 	_sync_world()
 
 
+# ---------------------------------------------------------------- god mode
+
+## The host's own hand: a miracle cast into an occupied floor. Returns ""
+## when it worked, or why it didn't.
+func god_cast(map: String, id: String, at := Vector2.ZERO, target := "") -> String:
+	var z: Dictionary = zones.get(map, {})
+	if z.is_empty():
+		return "Nobody's down there."
+	var evs := God.cast(world, z, id, at, target)
+	if not evs.is_empty() and evs[0].t == "rejected":
+		return evs[0].why
+	_route(map, evs)
+	return ""
+
+
+## The floors with players on them right now, shallowest first.
+func god_floors() -> Array:
+	var out: Array = []
+	for map in zones:
+		if Zone.dungeon(zones[map]) and not zones[map].order.is_empty():
+			out.append(map)
+	out.sort()
+	return out
+
+
 # ---------------------------------------------------------------- the beat
 
 ## One host frame (30 a second): update up to ZONES_PER_STEP occupied zones,
@@ -253,7 +282,7 @@ func step() -> void:
 	for map in zones.keys():
 		if zones[map].order.is_empty():
 			_idle[map] = int(_idle.get(map, 0)) + 1
-			if _idle[map] > EVICT_AFTER:
+			if _idle[map] > EVICT_AFTER or Collapse.done(zones[map]):  # nothing left of it
 				zones.erase(map)
 				_sent.erase(map)
 		else:
@@ -323,7 +352,7 @@ func _world_lite() -> Dictionary:
 		lost[n] = {"items": world.lost[n].items.size(), "bol": int(world.lost[n].bol)}
 	return {"stage": world.stage, "flags": world.flags.duplicate(), "accounts": purses,
 		"incidents": world.incidents.duplicate(true), "news": world.news.duplicate(), "ended": world.ended,
-		"chains": world.get("chains", []).duplicate(true),
+		"chains": world.get("chains", []).duplicate(true), "chaos": God.chaos(world),
 		"rescues": world.get("rescues", []).map(func(r): return {"name": r.name, "map": r.map, "owner": r.owner}), "lost": lost}
 
 

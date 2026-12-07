@@ -145,8 +145,14 @@ func _sync_walkers() -> void:
 ## Builds the place the zone is in and puts the party where the host says.
 func _enter_map() -> void:
 	var z: Dictionary = Game.zone
+	var t0 := Time.get_ticks_usec()
 	_sync_walkers()
+	var t1 := Time.get_ticks_usec()
 	_site = scenery.build_map(z)
+	scenery.crumble_all(z)
+	scenery.warm_models.call_deferred()
+	if OS.get_cmdline_user_args().has("--perf"):
+		print("[perf] enter %s: walkers %.0fms, scenery %.0fms" % [z.map, (t1 - t0) / 1000.0, (Time.get_ticks_usec() - t1) / 1000.0])
 	_last_pos.clear()
 	_cut_in_for = ""
 	_trail.clear()
@@ -171,6 +177,13 @@ func _physics_process(delta: float) -> void:
 	if z.is_empty() or controlled == "" or _busy:
 		return
 	var me: Dictionary = z.creatures[controlled]
+	# Trailing one of your own: you steer from the front of the chain.
+	var head = Zone._ahead(z, me)
+	while head != null and Game.mine.has(head.id) and Zone._ahead(z, head) != null:
+		head = Zone._ahead(z, head)
+	if head != null and Game.mine.has(head.id) and walkers.has(head.id) and me.state != "downed":
+		_set_controlled(head.id)
+		return
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var dir := Vector3(input.x, 0, input.y)
@@ -183,7 +196,7 @@ func _physics_process(delta: float) -> void:
 	_drive_engage(z, me)
 	_walk_to_ring(z, me)
 	# The fight ring is up for exactly as long as the fight.
-	if Zone.bound(me) and not _scene and not hud.level_window_open() \
+	if Zone.bound(me) and not _scene \
 			and not (hud.panel_open() and not hud.menus.is_open()):
 		commands.fight_ring()
 	elif not Zone.bound(me) and commands.fight_ring_open():
@@ -247,6 +260,8 @@ func _physics_process(delta: float) -> void:
 			_autoplay_scene(delta)
 		else:
 			_autoplay(delta, z, me)
+			if Game.host != null and OS.get_cmdline_user_args().has("--god-bot"):
+				_god_bot(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -258,10 +273,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_scene_request({"type": "skip"})
 		return
+	if event.is_action_pressed("god") and Game.host != null:
+		hud.toggle_god()
+		return
 	if event.is_action_pressed("journal"):
 		hud.toggle_journal(Game.story)
 		return
-	if _busy or hud.level_window_open():
+	# (The level-up card is a notice at the side: it used to block input,
+	# fight ring included, for ~4 s while the fight went on.)
+	if _busy:
 		return
 	if hud.panel_open():
 		return
@@ -636,6 +656,8 @@ func _on_events(evs: Array) -> void:
 			"steady":
 				_float_text(e.id, "Steady", Color("9fd3ff"))
 			"parry":
+				if e.id == controlled:
+					_teach("parry", 99)
 				walkers[e.id].hide_ring()
 				walkers[e.id].play("Block_Attack")
 				walkers[e.id].puppet.flash(UiKit.LIT, 0.3)
@@ -648,7 +670,8 @@ func _on_events(evs: Array) -> void:
 					if _cut_in_for != e.foe:
 						_cut_in_for = e.foe
 						camera.cut_in()
-						hud.toast("In the fight: each move is a turn. Guard when the ring turns gold!")
+						if _teach("fight", 2):
+							hud.toast("In the fight: each move is a turn. Guard when the ring turns gold!")
 			"fled":
 				walkers[e.id].hide_ring()
 				walkers[e.id].target = Vector3(e.x, 0, e.z)
@@ -759,6 +782,33 @@ func _on_events(evs: Array) -> void:
 					t.tween_callback(p.queue_free)
 			"vanish":
 				_vanish(e)
+			"grabbed":
+				refresh = true
+				Sound.sfx("pickup", _volume_at(e.id))
+				var gold := int(e.value) >= 20
+				_float_text(e.id, "+%d  %s" % [int(e.value), e.name], Color("ffd84a") if gold else Color("bff3ff"))
+				if gold and e.id == controlled:
+					camera.shake(0.12, 0.3)
+					hud.banner("%s!" % e.name, Color("ffd84a"))
+			"bonk":
+				Sound.sfx("bonk", _volume_at(e.id))
+				_float_text(e.id, "BONK!", UiKit.BAD)
+				if walkers.has(e.id):
+					walkers[e.id].play_flinch()
+				_puppet_do(e.by, "1H_Melee_Attack_Chop")
+				if Game.mine.has(e.id):
+					camera.shake(0.3, 0.45)
+			"miracle":
+				Sound.sfx("bonk" if e.id in ["wake", "mark", "shake"] else "chime")
+				hud.banner(e.text, Color("c77dff"))
+				camera.shake(0.25, 0.5)
+				if e.target != "":
+					_float_text(e.target, "MARKED", UiKit.BAD)
+			"spilled":
+				var jc := {"id": e.thing.id, "pos": Zone._v2(e.thing.pos), "thing": e.thing}
+				if not _site.has(jc.id):
+					_site[jc.id] = scenery.junk_node(jc)
+				_float_text(e.id, "dropped %d" % int(e.value), Color("f2c14e"))
 			"aside":
 				_step_aside(e)
 			"cleared":
@@ -781,6 +831,30 @@ func _on_events(evs: Array) -> void:
 					_switch()
 			"revived", "status", "recovered", "purse", "powUp", "lostItem":
 				refresh = true
+			"collapseWave":
+				var cz: Dictionary = Game.zone
+				if not cz.has("crumble") or cz.crumble.is_empty():
+					cz.crumble = {"gone": [], "cracked": []}
+				if e.phase == "drop":
+					cz.crumble.gone.append_array(e.cells)
+					cz.crumble.cracked = []
+					Sound.sfx("crumble")
+					camera.shake(0.35, 0.6)
+					if e.get("last", false):
+						hud.banner("The way out is gone!", UiKit.BAD)
+				elif e.phase == "crack":
+					cz.crumble.cracked = e.cells
+					Sound.sfx("crumble", 0.5)
+					camera.shake(0.12, 0.4)
+				else:
+					cz.crumble.cracked = []
+				scenery.crumble(cz, e.phase, e.cells)
+			"fell":
+				if e.owner == Game.client.name:
+					Sound.sfx("fall")
+					hud.banner("AAAA! You fell!" if e.to != "abyss" else "Into the abyss...", UiKit.BAD)
+			"landed":
+				Sound.sfx("bonk", 0.4)
 			"floorClock":
 				hud.banner(e.text, UiKit.BAD)
 				hud.log_line("[color=#e07a5f]%s Don't linger.[/color]" % e.text)
@@ -800,10 +874,11 @@ func _on_events(evs: Array) -> void:
 				if Game.client.name == e.owner:
 					hud.toast("%s holds out a hand. Open their ring to take it." % z.creatures[e.id].name)
 			"linked", "unlinked", "rank":
+				if e.t == "linked" and Game.mine.has(controlled) and controlled in e.get("chain", []):
+					_teach("hands", 99)
 				_refresh_ui()
 			"linkCost":
-				if Game.mine.has(e.id):
-					_float_text(e.id, "-%d POW" % int(e.pow), Color("7fb2ff"))
+				pass  # shown by the POW bar; a float on every swing was clutter
 			"hired", "dismissed":
 				refresh = true
 			"dialogue":
@@ -960,6 +1035,21 @@ func _on_events(evs: Array) -> void:
 func _narrate(e: Dictionary, z: Dictionary) -> String:
 	var n := func(id) -> String: return z.creatures[id].name if z.creatures.has(id) else str(id)
 	match e.t:
+		"grabbed":
+			return "%s grabs %s (+%d)." % [n.call(e.id), e.name, int(e.value)]
+		"bonk":
+			return "[color=#e07a5f]%s gets BONKED by %s![/color]" % [n.call(e.id), n.call(e.by)]
+		"spilled":
+			return "%s drops %d Bol of loot." % [n.call(e.id), int(e.value)]
+		"miracle":
+			return "[color=#c77dff]The Pit stirs: %s[/color]" % e.text
+		"fell":
+			var who: String = e.owner if e.owner != Game.client.name else "You"
+			if e.to == "abyss":
+				return "[color=#e07a5f]%s fell into the abyss![/color]" % who
+			return "[color=#e07a5f]%s fell to %s![/color]" % [who, WorldDef.MAPS[e.to].name]
+		"banked":
+			return "[color=#f2c14e]Made it out: %d Bol banked.[/color]" % int(e.amount) if e.owner == Game.client.name else ""
 		"status":
 			return "[color=#e07a5f]%s is %s.[/color]" % [n.call(e.id), String(e.name).to_lower()]
 		"downed":
@@ -1044,22 +1134,29 @@ func _update_prompt(z: Dictionary, me: Dictionary) -> void:
 	var near_foe = Zone._nearest(me.pos, Zone.hostiles(z))
 	var it := {}
 	if me.state == "downed":
-		text = "%s has fallen. Tab to switch; a friend can help them up from their ring." % me.name
+		text = "BONKED! A friend can help %s up (E next to them). Tab to switch." % me.name
 	elif me.state == "brace":
 		var foe: Dictionary = z.creatures[me.foe]
 		var heavy: bool = Zone.stats(foe).moves.get(foe.act.get("move", ""), {}).get("breaks_guard", false)
-		text = "Guard when the ring at your feet turns gold!" + ("  It's a heavy blow!" if heavy else "")
+		if _learning("parry", 3) or heavy:
+			text = "Guard when the ring at your feet turns gold!" + ("  It's a heavy blow!" if heavy else "")
 	elif Zone.bound(me):
-		text = "Choose from the ring: turn it, and confirm (E) or tap."
-	elif Zone._ahead(z, me) != null:
-		text = "Holding hands: %s leads. Let go from your ring (R) to walk alone." % Zone._ahead(z, me).name
+		if _learning("fight", 2):
+			text = "Choose from the ring: turn it, and confirm (E) or tap."
+	elif Zone._ahead(z, me) != null and _learning("hands", 2):
+		text = "Holding hands: %s leads. E next to them to let go." % Zone._ahead(z, me).name
 	else:
 		var t := commands.target()
 		if not t.is_empty():
 			it = {"id": t.id, "ok": true}
 			var c: Dictionary = z.creatures[t.id]
 			text = "E  %s" % c.name
-			if t.kind == "foe":
+			if t.kind == "friend":
+				text = "E  " + ("Let go of %s" if WorldState.chain_of(z.world, me.id).has(c.id) else (
+					"Take %s's hand" if c.get("offer", "") == me.id else "Hold hands with %s")) % c.name
+			elif t.kind == "down":
+				text = "E  Help %s up" % c.name
+			elif t.kind == "foe":
 				text = "E  %s (keep your distance, or fight)" % c.name
 			elif t.kind == "thing":
 				var near := Zone.interactable(z, me)
@@ -1179,6 +1276,24 @@ func _travel(e: Dictionary) -> void:
 
 ## Text over a creature (Homeland's floating text): only for things near
 ## enough to matter; numbers pop as damage.
+## Counts one more showing of a how-to hint; true while it still has
+## teaching to do (`times` showings). Kept in the settings file, so a
+## returning player isn't taught again. Autoplay doesn't count.
+func _teach(key: String, times: int) -> bool:
+	var n := int(Settings.taught.get(key, 0))
+	if n >= times:
+		return false
+	if not Game.autoplay:
+		Settings.taught[key] = n + 1
+		Settings.save()
+	return true
+
+
+## Is this hint still being taught (shown `times` times or fewer so far)?
+func _learning(key: String, times: int) -> bool:
+	return Game.autoplay or int(Settings.taught.get(key, 0)) <= times
+
+
 func _float_text(id: String, text: String, color: Color) -> void:
 	var node = _node_of(id)
 	if node == null:
@@ -1206,6 +1321,8 @@ func _sync_creatures(delta: float, z: Dictionary) -> void:
 		# Things left mid-visit (a fallen party's pack) appear for those here.
 		if c.kind == "object" and c.state != "gone" and not _site.has(c.id) and c.get("thing", {}).has("look"):
 			scenery.thing_node(c)
+		elif c.kind == "object" and c.state != "gone" and not _site.has(c.id) and c.get("thing", {}).get("kind", "") == "junk":
+			_site[c.id] = scenery.junk_node(c)
 		if c.kind != "monster" or c.state in ["flee", "gone"]:
 			continue
 		var node = _site.get(c.id)
@@ -1287,6 +1404,12 @@ func _vanish(e: Dictionary) -> void:
 			"Death_C_Skeletons" if n.anim.has_animation("Death_C_Skeletons") else "Death_A")
 		_eyes(e.id, 0.0)
 	var t := create_tween()
+	if e.kind == "junk":
+		# Grabbed: a quick pop, gone.
+		t.tween_property(n, "scale", Vector3.ONE * 1.5, 0.08)
+		t.tween_property(n, "scale", Vector3.ONE * 0.01, 0.12)
+		t.tween_callback(n.queue_free)
+		return
 	t.tween_interval(1.4)
 	t.tween_property(n, "scale", Vector3(1, 0.01, 1), 0.8)
 	t.tween_callback(n.queue_free)
@@ -1353,7 +1476,7 @@ func _register_inputs() -> void:
 	var keys := {
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 		"move_up": [KEY_W, KEY_UP], "move_down": [KEY_S, KEY_DOWN],
-		"interact": [KEY_E, KEY_ENTER, KEY_SPACE, KEY_J], "switch": [KEY_TAB, KEY_Q], "journal": [KEY_M], "chat": [KEY_T], "menu": [KEY_R],
+		"interact": [KEY_E, KEY_ENTER, KEY_SPACE, KEY_J], "switch": [KEY_TAB, KEY_Q], "journal": [KEY_M], "chat": [KEY_T], "menu": [KEY_R], "god": [KEY_G],
 	}
 	var pads := {"interact": JOY_BUTTON_A, "menu": JOY_BUTTON_X, "switch": JOY_BUTTON_Y, "journal": JOY_BUTTON_BACK}
 	for action in keys:
@@ -1377,90 +1500,184 @@ func _register_inputs() -> void:
 
 # ---------------------------------------------------------------- dev aids
 
-## The next thing autoplay wants: {map, thing, choice}. A full telling,
-## taken in an order of its own choosing, through the same inputs a player has.
-func _next_goal(v: Dictionary) -> Dictionary:
-	var f := func(x): return WorldState.flag(v, x)
-	if not f.call("elderIntro"):
-		return {"map": "town", "thing": "elder"}
-	if not f.call("villagerGraves"):
-		return {"map": "town", "thing": "villager"}
-	if Game.mine.size() < 2 and WorldState.bol(v, Game.client.name) >= WorldDef.HIRE_COST:
-		return {"map": "town", "thing": "hiring", "choice": "mage"}
-	if not f.call("millDone") and not f.call("millFailed"):
-		if not f.call("jamCleared"):
-			return {"map": "farm", "thing": "logjam"}
-		return {"map": "farm", "thing": "miller"}
-	if not f.call("altarLit"):
-		if not f.call("thicketCut"):
-			return {"map": "road", "thing": "thicket"}
-		if not f.call("gateOpen"):
-			return {"map": "road", "thing": "gatekeeper", "choice": "flour" if f.call("millDone") else "pay"}
-		return {"map": "altar", "thing": "altarstone"}
-	if not f.call("gravesDone"):
-		if not f.call("stoneRead"):
-			return {"map": "hills", "thing": "stone"}
-		if not f.call("hasLantern"):
-			return {"map": "marsh", "thing": "thief", "choice": "curse"}
-		return {"map": "hills", "thing": "tomb"}
-	return {"map": "town", "thing": "healer"}
+## `--god-bot`: the host plays god beside autoplay: the eye stays drawn
+## (not blocking), and every few seconds it casts what it can afford.
+func _god_bot(delta: float) -> void:
+	if _god_eye == null:
+		_god_eye = GodPanel.new()
+		_god_eye.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_god_eye.modulate.a = 0.85
+		hud.add_child(_god_eye)
+	_god_t += delta
+	if _god_t < 6.0:
+		return
+	_god_t = 0.0
+	var floors := Game.host.god_floors()
+	if floors.is_empty():
+		return
+	var map: String = floors[0]
+	var hz: Dictionary = Game.host.zones[map]
+	var ids: Array = WorldDef.MIRACLES.keys()
+	var id: String = ids[randi() % ids.size()]
+	if not Collapse.active(hz):
+		id = "shake"  # (so a bot run shows the collapse early)
+	var who: String = hz.order[randi() % hz.order.size()]
+	var why := Game.host.god_cast(map, id, hz.creatures[who].pos + Vector2(4, 0), who)
+	print("  [god] %s on %s: %s (chaos %d)" % [id, map, why if why != "" else "cast", God.chaos(Game.host.world)])
 
 
 func _autoplay(delta: float, z: Dictionary, me: Dictionary) -> void:
-	if hud.panel_open() and not commands.fight_ring_open():
+	if hud.panel_open():
 		hud.autoplay_panels(controlled, z)
 		return
-	if Game.story.ended:
+	if not walkers.has(controlled) or me.state == "downed":
 		return
-	if not walkers.has(controlled):
-		return
-	# Hold hands with the companion once it's hired (it trails behind).
-	for id in Game.mine:
-		var q = z.creatures.get(id)
-		if q != null and id != controlled and q.state != "downed" and not Zone.bound(me) \
-				and WorldState.chain_of(z.world, controlled).is_empty() and me.pos.distance_to(q.pos) < WorldDef.LINK_RANGE:
-			Game.request(controlled, {"type": "link", "target": id})
-			break
 	var w: Walker = walkers[controlled]
-	# Fight whatever is fighting us.
-	var foe = Zone._nearest(me.pos, Zone.hostiles(z))
-	if foe != null and me.pos.distance_to(foe.pos) < 16.0:
-		if not Zone.bound(me) and int(me.unbind) <= int(z.tick):
-			engage = foe.id
+	var acct: Dictionary = Game.story.get("accounts", {}).get(Game.client.name, {})
+	if int(acct.get("bol", 0)) >= AUTOPLAY_HAUL and z.map == "town" and not _haul_done:
+		_haul_done = true
+		print("Banked %d Bol in all." % int(acct.get("bol", 0)))
+		print("HAUL BANKED")
+		get_tree().quit()
 		return
 	_plan_wait -= delta
-	var g := _next_goal(Game.story)
-	var gs := "%s/%s on %s" % [g.map, g.thing, z.map]
-	if gs != _last_goal:
-		_last_goal = gs
-		print("  [goal] ", gs, " at ", me.pos.round())
-	if z.map != g.map:
-		var step := _route(z.map, g.map)
+	# Help up whoever's down; hold hands with whoever's near and loose.
+	for id in z.order:
+		var q: Dictionary = z.creatures[id]
+		if id == controlled:
+			continue
+		if q.state == "downed" and me.pos.distance_to(q.pos) < 12.0:
+			_auto_walk(z, w, me, q.pos, "help " + q.name)
+			if me.pos.distance_to(q.pos) <= Zone.INTERACT_RANGE - 0.3 and _plan_wait <= 0.0:
+				_plan_wait = 0.6
+				commands.act_on(id)
+			return
+		if Game.mine.has(id) and WorldState.chain_of(z.world, controlled).is_empty() and me.pos.distance_to(q.pos) < WorldDef.LINK_RANGE \
+				and _plan_wait <= 0.0:
+			_plan_wait = 0.6
+			commands.act_on(id)
+	# Chased: make for the nearest way off the floor (down or out), and
+	# only dodge sideways when it's right on you.
+	var hunters: Array = Zone.hostiles(z).filter(func(m): return m.mode == "fight" and m.state != "stagger")
+	var flee_r := 14.0 if _last_goal.begins_with("escape") else 8.0  # once running, commit
+	if z.def.has("grid") and hunters.any(func(m): return me.pos.distance_to(m.pos) < flee_r) \
+			and not hunters.any(func(m): return me.pos.distance_to(m.pos) < 2.5):
+		var way = null
 		for e in z.def.exits:
-			if e.id == step:
-				var via := _path_step(z, me.pos, Zone._v2(e.pos))
-				w.target = Vector3(via.x, 0, via.y)
+			if way == null or me.pos.distance_to(Zone._v2(e.pos)) < me.pos.distance_to(Zone._v2(way.pos)):
+				way = e
+		if way != null:
+			_auto_walk(z, w, me, Zone._v2(way.pos), "escape by " + String(way.id))
+			return
+	for m in hunters:
+		if me.pos.distance_to(m.pos) < 2.5:
+			var away: Vector2 = (me.pos - m.pos).normalized()
+			for turn in [0.0, 0.8, -0.8, 1.6, -1.6]:
+				var spot: Vector2 = me.pos + away.rotated(turn) * 3.0
+				if FloorGen.walkable(z.def, spot):
+					# Whatever lies near it isn't worth it for a while.
+					for c in z.creatures.values():
+						if c.kind == "object" and c.thing.kind == "junk" and c.pos.distance_to(m.pos) < 9.0:
+							_avoid_junk[c.id] = Time.get_ticks_msec() + 20000
+					_set_goal("run from " + m.name)
+					w.target = Vector3(spot.x, 0, spot.y)
+					return
+	if z.map == "town":
+		if Game.mine.size() < 2 and int(acct.get("bol", 0)) >= WorldDef.HIRE_COST:
+			var h: Dictionary = z.creatures.hiring
+			_auto_walk(z, w, me, h.pos + Vector2(0, 2.0), "hire")
+			if me.pos.distance_to(h.pos) < 2.6 and _plan_wait <= 0.0:
+				_plan_wait = 0.8
+				_interact()
+				Game.request(controlled, {"type": "talk", "choice": "mage"})
+			return
+		_auto_exit(z, w, me, "pit")
 		return
-	var t = z.creatures.get(g.thing)
-	if t == null or t.state == "gone":
+	# Down in the Pit: a good haul goes straight home; otherwise the nearest
+	# junk, then deeper, then out.
+	if int(acct.get("dive", 0)) >= 40:
+		_auto_exit(z, w, me, "out")
 		return
-	var stand: Vector2 = t.pos + _approach(z, t)
-	if me.pos.distance_to(stand) > 0.9:
-		var via := _path_step(z, me.pos, stand)
-		w.target = Vector3(via.x, 0, via.y)
+	var best = null
+	var best_d := INF
+	for c in z.creatures.values():
+		if c.kind == "object" and c.thing.kind == "junk" and c.state != "gone" \
+				and not hunters.any(func(m): return m.pos.distance_to(c.pos) < 6.0) \
+				and int(_avoid_junk.get(c.id, 0)) < Time.get_ticks_msec():
+			var d: float = me.pos.distance_to(c.pos)
+			if d < best_d:
+				best = c
+				best_d = d
+	if best != null:
+		_auto_walk(z, w, me, best.pos, "grab " + best.thing.name)
 		return
-	if t.has("thing") and t.thing.kind == "obstacle":
-		engage = t.id
-		return
-	if not Zone.can_act(me) or _plan_wait > 0.0:
-		return
-	_plan_wait = 0.6
-	w.face(Vector3(t.pos.x - me.pos.x, 0, t.pos.y - me.pos.y))
-	if g.has("choice"):
-		_interact()
-		Game.request(controlled, {"type": "talk", "choice": g.choice})
+	var floor_n := int(WorldDef.MAPS[z.map].gen.get("floor", 1))
+	var carried := int(acct.get("dive", 0))
+	if floor_n < 2 or (floor_n < 3 and carried < 60):
+		_auto_exit(z, w, me, "down")
 	else:
-		_interact()
+		_auto_exit(z, w, me, "out")
+
+
+const AUTOPLAY_HAUL := 150
+var _haul_done := false
+var _god_eye: GodPanel = null
+var _god_t := 0.0
+var _avoid_junk := {}
+
+
+func _set_goal(text: String) -> void:
+	if text != _last_goal:
+		_last_goal = text
+		print("  [goal] ", text, " on ", Game.zone.map)
+
+
+func _auto_exit(z: Dictionary, w: Walker, me: Dictionary, id: String) -> void:
+	for e in z.def.exits:
+		if e.id == id:
+			_auto_walk(z, w, me, Zone._v2(e.pos), "exit " + id)
+			return
+
+
+## Walks toward `to`: by the floor grid underground, by the paths above.
+func _auto_walk(z: Dictionary, w: Walker, me: Dictionary, to: Vector2, why: String) -> void:
+	_set_goal(why)
+	var via := _grid_step(z, me.pos, to) if z.def.has("grid") else _path_step(z, me.pos, to)
+	w.target = Vector3(via.x, 0, via.y)
+
+
+## The next point toward `to` on a generated floor: breadth-first over the
+## grid, then the farthest cell along the route in a straight open line.
+func _grid_step(z: Dictionary, from: Vector2, to: Vector2) -> Vector2:
+	var def: Dictionary = z.def
+	var a := FloorGen.cell(def, from)
+	var b := FloorGen.cell(def, to)
+	if a == b:
+		return to
+	var prev := {a: a}
+	var queue: Array[Vector2i] = [a]
+	while not queue.is_empty():
+		var c: Vector2i = queue.pop_front()
+		if c == b:
+			break
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+			var n: Vector2i = c + d
+			if not prev.has(n) and FloorGen.can_step(def, c, d):
+				prev[n] = c
+				queue.append(n)
+	if not prev.has(b):
+		return to
+	var route: Array[Vector2i] = []
+	var k := b
+	while k != a:
+		route.push_front(k)
+		k = prev[k]
+	# Look a few cells ahead; walls are solid, so cut no corners.
+	var pick := route[0]
+	for i in mini(route.size(), 4):
+		if _clear_line(from, FloorGen.centre(def, route[i])):
+			pick = route[i]
+	return to if pick == b else FloorGen.centre(def, pick)
 
 
 ## Autoplay walks straight where nothing's in the way, and otherwise along
@@ -1596,6 +1813,75 @@ func _demo_menus(at: float) -> void:
 			get_tree().quit()
 
 
+## Dev: frame cost every few seconds (where the time goes, and how much
+## the renderer is asked to draw).
+func _perf_probe() -> void:
+	var host_us := 0
+	while true:
+		await get_tree().create_timer(4.0).timeout
+		_perf_census()
+		var P := Performance
+		print("[perf] map=%s fps=%d process=%.2fms physics=%.2fms objects=%d draws=%d prims=%dk nodes=%d lights=%d mem=%dMB" % [
+			Game.zone.get("map", "?"), P.get_monitor(P.TIME_FPS),
+			P.get_monitor(P.TIME_PROCESS) * 1000.0, P.get_monitor(P.TIME_PHYSICS_PROCESS) * 1000.0,
+			P.get_monitor(P.RENDER_TOTAL_OBJECTS_IN_FRAME), P.get_monitor(P.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			P.get_monitor(P.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000, P.get_monitor(P.OBJECT_NODE_COUNT),
+			get_tree().get_nodes_in_group("_lights").size() if false else _count_lights(get_tree().root),
+			P.get_monitor(P.MEMORY_STATIC) / 1048576])
+
+
+## Dev: switch costs off to see what they cost.
+func _perf_off(what: PackedStringArray) -> void:
+	while true:
+		var env: Environment = scenery.env
+		if "glow" in what: env.glow_enabled = false
+		if "fog" in what: env.fog_enabled = false
+		if "scale" in what: get_viewport().scaling_3d_scale = 0.5
+		_perf_off_walk(get_tree().root, what)
+		await get_tree().create_timer(2.0).timeout
+
+
+func _perf_off_walk(n: Node, what: PackedStringArray) -> void:
+	if "lights" in what and n is OmniLight3D:
+		n.visible = false
+	if "outline" in what and n is MeshInstance3D:
+		for i in n.get_surface_override_material_count():
+			var m = n.get_surface_override_material(i)
+			if m is StandardMaterial3D and m.next_pass:
+				m.next_pass = null
+	if "ground" in what and n is MeshInstance3D and n.mesh is PlaneMesh and n.material_override is ShaderMaterial:
+		n.material_override = World.mat(Color("55703c"))
+	for w in what:
+		if w.begins_with("proc:") and n.get_script() and n.get_script().resource_path.get_file().begins_with(w.trim_prefix("proc:")):
+			n.set_process(false)
+	if "ui" in what and n is CanvasLayer:
+		n.visible = false
+	for k in n.get_children():
+		_perf_off_walk(k, what)
+
+
+## Dev: what the scenery is made of (instances per model, meshes in all).
+func _perf_census() -> void:
+	var by := {}
+	var meshes := 0
+	for n in scenery._root.find_children("*", "MeshInstance3D", true, false):
+		meshes += 1
+	for k in scenery._root.get_children():
+		var key: String = k.scene_file_path.get_file() if k.scene_file_path != "" else k.get_class()
+		by[key] = by.get(key, 0) + 1
+	var top := by.keys()
+	top.sort_custom(func(a, b): return by[a] > by[b])
+	print("[census] map=%s meshes=%d children=%d top=%s" % [Game.zone.get("map", "?"), meshes, scenery._root.get_child_count(),
+		", ".join(top.slice(0, 10).map(func(x): return "%s×%d" % [x, by[x]]))])
+
+
+func _count_lights(n: Node) -> int:
+	var c := 1 if n is Light3D and n.visible else 0
+	for k in n.get_children():
+		c += _count_lights(k)
+	return c
+
+
 ## Dev: floating text stacking over a Quester, then the options screen.
 func _demo_polish(at: float) -> void:
 	await get_tree().create_timer(at).timeout
@@ -1641,6 +1927,10 @@ func _demo_cave(at: float) -> void:
 
 func _handle_dev_args() -> void:
 	var args := OS.get_cmdline_user_args()
+	# Dev runs that watch or screenshot the game must not take the keyboard:
+	# the window would swallow whatever the user is typing elsewhere.
+	if Array(args).any(func(x): return x.begins_with("--shot") or x.begins_with("--demo-") or x == "--autoplay"):
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 	var shot := ""
 	var after := 3.0
 	for a in args:
@@ -1653,6 +1943,11 @@ func _handle_dev_args() -> void:
 			print(hud.feed_text())
 			print("ENDING REACHED")
 			get_tree().quit(0))
+	if Array(args).has("--perf"):
+		_perf_probe()
+	for a in args:
+		if a.begins_with("--perf-off="):
+			_perf_off.call_deferred(a.trim_prefix("--perf-off=").split(","))
 	for a in args:
 		if a.begins_with("--demo-menus="):
 			_demo_menus(float(a.get_slice("=", 1)))
@@ -1673,8 +1968,12 @@ func _handle_dev_args() -> void:
 				if b.begins_with("--every="):
 					every = float(b.get_slice("=", 1))
 			var n := 0
+			# `--shots-fights`: only while the one you control is in a fight.
+			var fights := Array(args).has("--shots-fights")
 			while true:
 				await get_tree().create_timer(every).timeout
+				if fights and not (Game.zone.has("creatures") and Game.zone.creatures.has(controlled) and Zone.bound(Game.zone.creatures[controlled])):
+					continue
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("%s/%03d.png" % [dir, n])
 				n += 1

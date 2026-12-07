@@ -28,6 +28,7 @@ deliberately open.
 | **Calling allies** into a fight | `call` radius; `Zone._wake` emits `callAllies` |
 | **Weighted spawn events** per place, rolled when a zone opens | map `spawns` + `WorldDef.GROUPS`; `Zone._spawn` |
 | **Rest at a healer** | town `healer` (`action: "rest"`) |
+| **Hand-holding chains** (consensual; head first, up to `CHAIN_MAX`). Rank = others standing in the chain here: max Life ×(1+`CHAIN_LIFE`·rank^0.6), max POW ×(1+`CHAIN_POW`·rank), Life/POW keep their share. Linked swings drain POW (free when empty). Each class lends a technique; wards cover the chain. Members trail the one ahead, the fallen are towed, the chain travels and warps together, logging off lets go | `WorldState.chains`/`link`/`unlink`; `Zone._link`, `_unlink`, `_restack`, `link_cost`, `chain_wards`, `_chain_owners`; requests `link`/`unlink`; rings: Join hands / Take hand / Let go; `test/chain_tests.gd` |
 | **House-sitters** (others' characters left in the world) | stand-in: the hiring hall (`{hire: class}`), up to `PARTY_MAX`, dismissable |
 | **Persistent hosted world**, zones, accounts, scenes, menus, floating text, audio slots | below |
 
@@ -45,8 +46,8 @@ The lost-property keeper and rescue requests live in the world state.
 
 ## Not built yet (Homeland foundation still to come)
 
-1. **Hand-holding chains**: raise everyone's maximums, attacks cost POW, the
-   chain travels together, group puzzles, the friend book.
+1. **Hand-holding, the rest**: group puzzles (things that need N holding
+   hands), the friend book (bonds, warp to a friend), chain-only travel.
 2. **God mode**: the host's own role. A map that fills in as players
    explore, Miracles paid with POW earned from players' kills, tied to the
    active incident.

@@ -8,17 +8,10 @@ var _check: Callable
 
 func run(check: Callable) -> void:
 	_check = check
-	_getting_close_binds()
-	_attack_is_a_turn_and_its_target_is_answered()
-	_others_are_answered_by_speed()
-	_parry_timing()
-	_steady_softens()
 	_stats_come_from_class_and_level()
-	_techniques_cost_pow()
 	_support_techniques()
 	_area_techniques_ripple()
 	_statuses()
-	_idle_pressure_and_flee()
 	_falling_and_getting_up()
 	_obstacles_are_cleared_by_hitting()
 	_the_gatekeeper_listens_to_the_story()
@@ -38,6 +31,7 @@ func run(check: Callable) -> void:
 	EngineTests.new().run(check)
 	DungeonTests.new().run(check)
 	ChainTests.new().run(check)
+	PitTests.new().run(check)
 
 
 ## A test party: a fighter, a scout and a mage, at `level`.
@@ -121,71 +115,6 @@ func _until_windup(z: Dictionary, limit := 200) -> Dictionary:
 	return {}
 
 
-func _getting_close_binds() -> void:
-	var z := _fight()
-	var f: Dictionary = z.creatures.f
-	_check.call(Zone.bound(f) and f.foe == "bones1", "coming within reach binds you into the fight")
-	_check.call(z.creatures.bones1.target == "f", "the first one bound becomes its target")
-	Zone.request(z, "f", {"type": "move", "x": 0.0, "z": 0.0})
-	_check.call(f.pos.distance_to(z.creatures.bones1.pos) <= Zone.BIND_RANGE, "a bound character can't just walk off")
-
-
-func _attack_is_a_turn_and_its_target_is_answered() -> void:
-	var z := _fight()
-	var ev := Zone.request(z, "f", {"type": "attack"})
-	_check.call(_has(ev, "swing"), "attack starts a swing")
-	var before := _ticks(z, Zone.ATTACK_HIT - 1)
-	_check.call(not _has(before, "hit", {"by": "f"}) and not _has(before, "miss"), "nothing lands before the hit frame")
-	var rest := _ticks(z, Zone.ATTACK_DUR - Zone.ATTACK_HIT + 1)
-	_check.call(_has(rest, "windup", {"target": "f"}), "its target's every turn is answered")
-	_check.call(z.creatures.f.state == "brace", "while it winds up, you brace")
-
-
-func _others_are_answered_by_speed() -> void:
-	_check.call(Zone.reply_chance(12, 9) < Zone.reply_chance(9, 9) and Zone.reply_chance(9, 9) < Zone.reply_chance(6, 9),
-		"the quicker you are, the less often it answers you")
-	var answered := 0
-	var asked := 0
-	for seed in range(1, 80):
-		var z := _fight(seed)
-		_place(z, "s", z.creatures.bones1.pos + Vector2(1.2, 1.0))
-		_ticks(z, 1)
-		z.creatures.bones1.met.append("s")  # not a first meeting
-		Zone.request(z, "s", {"type": "attack"})
-		var ev := _ticks(z, Zone.ATTACK_DUR + 1)
-		asked += 1
-		if _has(ev, "windup", {"target": "s"}):
-			answered += 1
-			_check.call(z.creatures.bones1.target == "s", "answering someone new makes them its target")
-	_check.call(answered > 0 and answered < asked / 2, "the quick scout is only sometimes answered (%d/%d)" % [answered, asked])
-
-
-func _parry_timing() -> void:
-	var z := _fight(3)
-	var w := _until_windup(z)
-	var sk: Dictionary = z.creatures.bones1
-	_ticks(z, int(w.ticks) - sk.t - 3)
-	Zone.request(z, "f", {"type": "guard"})
-	var ev := _ticks(z, 4)
-	_check.call(_has(ev, "parry", {"id": "f"}) and not _has(ev, "hit", {"id": "f"}), "a guard in the window parries")
-	_check.call(sk.state == "stagger" and sk.hp < sk.hpMax, "a parry staggers it and lands a riposte")
-	z = _fight(3)
-	w = _until_windup(z)
-	Zone.request(z, "f", {"type": "guard"})
-	Zone.request(z, "f", {"type": "guard"})  # no second chance
-	ev = _ticks(z, int(w.ticks) + 1)
-	_check.call(not _has(ev, "parry"), "pressing early doesn't parry, and mashing doesn't help")
-
-
-func _steady_softens() -> void:
-	var z := _fight()
-	var f: Dictionary = z.creatures.f
-	Zone.request(z, "f", {"type": "guard"})
-	_check.call(f.state == "act" and f.act.kind == "steady", "guard on your own turn steadies you")
-	_ticks(z, Zone.STEADY_DUR)
-	_check.call(f.steady, "steady holds until the next blow")
-
-
 func _stats_come_from_class_and_level() -> void:
 	var z := _zone("town", 1, _world(1))
 	var f: Dictionary = z.creatures.f
@@ -200,36 +129,6 @@ func _stats_come_from_class_and_level() -> void:
 	Items.add(f.sheet, "blade")
 	Zone.request(z, "f", {"type": "equip", "item": "blade"})
 	_check.call(int(f.power) == int(Growth.stats(f.sheet).power) + 4, "a weapon adds Power")
-
-
-func _techniques_cost_pow() -> void:
-	var z := _fight()
-	var f: Dictionary = z.creatures.f
-	var pow0: int = f.pow
-	var ev := Zone.request(z, "f", {"type": "technique", "tech": "double"})
-	_check.call(_has(ev, "technique", {"tech": "double"}) and f.pow == pow0 - 4, "a technique costs its POW")
-	_ticks(z, 13)
-	ev = Zone.request(z, "f", {"type": "attack"})
-	_check.call(_has(ev, "beat") and f.act.hits.size() == 3, "pressing on the beat adds a finisher")
-	z = _fight()
-	z.creatures.f.pow = 1
-	ev = Zone.request(z, "f", {"type": "technique", "tech": "double"})
-	_check.call(_has(ev, "rejected") and z.creatures.f.state == "idle", "not enough POW, no technique")
-	ev = Zone.request(z, "f", {"type": "technique", "tech": "fire"})
-	_check.call(_has(ev, "rejected"), "you can only use what your class has learned")
-	# A spell always lands, and its damage comes from Wisdom.
-	z = _fight()
-	_place(z, "m", z.creatures.bones1.pos + Vector2(-1.2, 1.0))
-	_ticks(z, 1)
-	Zone.request(z, "m", {"type": "technique", "tech": "fire"})
-	ev = _ticks(z, 30)
-	_check.call(_has(ev, "hit", {"id": "bones1", "by": "m"}), "Fire always lands")
-	# POW comes back slowly out of a fight.
-	z = _zone("town")
-	var m: Dictionary = z.creatures.m
-	m.pow = 0
-	_ticks(z, WorldDef.POW_REGEN_EVERY * 3)
-	_check.call(m.pow == 3, "POW comes back out of a fight")
 
 
 func _support_techniques() -> void:
@@ -292,36 +191,6 @@ func _statuses() -> void:
 	Items.add(s.sheet, "antidote")
 	Zone.request(z, "s", {"type": "use_item", "item": "antidote", "target": "s"})
 	_check.call(not Zone.has(s, "poison"), "an antidote cures poison")
-	# Lull puts a foe to sleep: it can't answer.
-	var won := false
-	for seed in range(1, 20):
-		z = _fight(seed, 4)
-		_place(z, "s", z.creatures.bones1.pos + Vector2(1.2, 1.0))
-		_ticks(z, 1)
-		Zone.request(z, "s", {"type": "technique", "tech": "lull"})
-		ev = _ticks(z, 20)
-		if _has(ev, "status", {"id": "bones1", "status": "sleep"}):
-			Zone.request(z, "f", {"type": "attack"})
-			z.creatures.bones1.hp = 9999
-			ev = _ticks(z, 6)
-			won = not _has(ev, "windup") and Zone.held(z.creatures.bones1)
-			break
-	_check.call(won, "a sleeping foe can't answer")
-
-
-func _idle_pressure_and_flee() -> void:
-	var z := _fight()
-	var ev := _ticks(z, Zone.IDLE_PRESSURE + 2)
-	_check.call(_has(ev, "windup", {"target": "f"}), "standing still in a fight gets you hit anyway")
-	var fled := false
-	for seed in range(1, 40):
-		z = _fight(seed)
-		Zone.request(z, "f", {"type": "flee"})
-		ev = _ticks(z, Zone.FLEE_DUR)
-		if _has(ev, "fled", {"id": "f"}):
-			fled = not Zone.bound(z.creatures.f)
-			break
-	_check.call(fled, "fleeing can get you out of a fight")
 
 
 func _falling_and_getting_up() -> void:
@@ -518,9 +387,9 @@ func _runners_run() -> void:
 	_place(z, "f", mob.pos + Vector2(5, 0))
 	_ticks(z, 30)
 	_check.call(mob.mode == "run" and mob.pos.distance_to(z.creatures.f.pos) > 7.0, "a runner keeps away")
-	_place(z, "f", mob.pos + Vector2(1.5, 0))
-	var ev := _ticks(z, 2)
-	_check.call(_has(ev, "aggro", {"why": "cornered"}) and _has(ev, "bound", {"id": "f", "foe": "mob"}), "caught, it has to fight")
+	_place(z, "f", mob.pos + Vector2(1.0, 0))
+	var ev := _ticks(z, 3)
+	_check.call(_has(ev, "aggro", {"why": "cornered"}) and _has(ev, "bonk", {"id": "f", "by": "mob"}), "cornered, it bonks you")
 
 
 func _allies_answer_a_call() -> void:

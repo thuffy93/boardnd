@@ -42,13 +42,21 @@ func _draw() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
+	# Homeland's sizes are for a 480-line screen: scale to ours.
+	var k := get_viewport_rect().size.y / 480.0
+	var placed: Array[Vector2] = []
 	for key in lines.stacks:
 		var a = _anchors.get(key)
 		if not is_instance_valid(a) or cam.is_position_behind(a.global_position):
 			continue
 		var base := cam.unproject_position(a.global_position + Vector3(0, HEAD, 0))
-		# Homeland's sizes are for a 480-line screen: scale to ours.
-		var k := get_viewport_rect().size.y / 480.0
+		# Creatures standing together would pile their stacks into one
+		# column: fan each later stack out to the side instead.
+		var side := 0
+		while side < 6 and placed.any(func(q: Vector2): return absf(q.x - base.x) < 64.0 * k and absf(q.y - base.y) < 40.0 * k):
+			side += 1
+			base.x += (64.0 * k) * side * (1 if side % 2 == 1 else -1)
+		placed.append(base)
 		for l in lines.stacks[key]:
 			var fs := int(round(FloatLines.font_size(l) * k))
 			var text: String = l.text

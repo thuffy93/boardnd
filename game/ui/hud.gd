@@ -13,6 +13,7 @@ signal ended
 signal title_chosen(action: String, data: Dictionary)
 signal chat_sent(text: String)
 
+var _god: GodPanel = null
 var _place: Label
 var _party: HBoxContainer
 var _feed: RichTextLabel
@@ -64,7 +65,7 @@ func _ready() -> void:
 	_day.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_day.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(_day)
-	var help := _shadowed(UiKit.label("WASD/click: walk · E/tap: act on what's in front of you · R: your ring · Tab: switch · M: journal · T: chat", 14, UiKit.MUTED))
+	var help := _shadowed(UiKit.label("WASD/click: walk · walk over junk to grab it · E: hold hands, help up, talk · climb out to bank it · Tab: switch · T: chat", 14, UiKit.MUTED))
 	help.autowrap_mode = TextServer.AUTOWRAP_OFF
 	top.add_child(help)
 	var journal := UiKit.button("Journal", func(): touch_action.emit("journal", true))
@@ -105,11 +106,13 @@ func _ready() -> void:
 
 	_toast = _shadowed(UiKit.label("", 17, UiKit.BAD))
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	# Under the banners: lower down it landed on the ring's labels, which
+	# sit just below the middle of the screen where you always are.
+	_toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_toast.offset_left = -380
 	_toast.offset_right = 380
-	_toast.offset_top = -245
-	_toast.offset_bottom = -210
+	_toast.offset_top = 166
+	_toast.offset_bottom = 200
 	root.add_child(_toast)
 
 	_feed_panel = PanelContainer.new()
@@ -153,10 +156,12 @@ func _ready() -> void:
 
 	_levelup = PanelContainer.new()
 	_levelup.add_theme_stylebox_override("panel", UiKit.panel_style(0.95))
-	_levelup.set_anchors_preset(Control.PRESET_CENTER)
-	_levelup.offset_left = -220
-	_levelup.offset_right = 220
-	_levelup.offset_top = -40
+	# At the left edge, clear of the banners and of the fight in the middle
+	# of the screen (it used to sit right on top of it).
+	_levelup.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_levelup.offset_left = 16
+	_levelup.offset_right = 380
+	_levelup.offset_top = -120
 	_levelup.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_levelup.visible = false
 	root.add_child(_levelup)
@@ -255,6 +260,12 @@ func feed_text() -> String:
 
 
 func banner(text: String, color := UiKit.LIT) -> void:
+	# An alert outranks the area's name card: the two used to overlap.
+	if _area.modulate.a > 0.0:
+		if _area_tween:
+			_area_tween.kill()
+		_area_tween = create_tween()
+		_area_tween.tween_property(_area, "modulate:a", 0.0, 0.2)
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
 	if _banner_tween:
@@ -303,8 +314,17 @@ func area_banner(text: String) -> void:
 	_area_tween.tween_property(_area, "modulate:a", 0.0, 1.0)
 
 
+func toggle_god() -> void:
+	if _god == null:
+		_god = GodPanel.new()
+		add_child(_god)
+		_god.hide()
+	_god.visible = not _god.visible
+	Sound.sfx("chime")
+
+
 func panel_open() -> bool:
-	return _talk.visible or _journal.visible or _ending.visible or _chat.visible or (_title != null and _title.visible) or menus.is_open()
+	return (_god != null and _god.visible) or _talk.visible or _journal.visible or _ending.visible or _chat.visible or (_title != null and _title.visible) or menus.is_open()
 
 
 func open_chat() -> void:
@@ -431,7 +451,7 @@ func _show_levels() -> void:
 			box.add_child(UiKit.label("   Learned %s!" % t, 16, UiKit.LIT))
 	_level_queue.clear()
 	_levelup.visible = true
-	_level_show = 90.0 / 30.0
+	_level_show = 75.0 / 30.0
 	Sound.jingle("levelup")
 
 
@@ -542,9 +562,10 @@ func refresh_party(z: Dictionary, controlled: String, v: Dictionary = {}) -> voi
 	_purse.text = ""
 	if not v.is_empty() and Game.client:
 		var me: Dictionary = v.accounts.get(Game.client.name, {})
-		_purse.text = "%d Bol" % int(me.get("bol", 0))
+		_purse.text = "%d Bol banked" % int(me.get("bol", 0))
 		if int(me.get("dive", 0)) > 0:
-			_purse.text += "\n+%d carried" % int(me.dive)
+			_purse.text = "CARRYING %d\n%s" % [int(me.dive), _purse.text]
+		_purse.add_theme_font_size_override("font_size", 22 if int(me.get("dive", 0)) > 0 else 15)
 
 
 func _make_card(lit: bool) -> Dictionary:

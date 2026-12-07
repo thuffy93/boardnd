@@ -27,7 +27,9 @@ const PADS := {
 var menus: Array = []
 var _repeat := InputRepeat.new()
 var _acc := 0.0
-var _armed := false  # ignore the press that opened the first menu
+var _arming := false  # the next step notes what's already held
+var _blocked := {}  # actions held when the first menu opened: ignored until let go
+var _pressed := {}  # presses seen as events since the last step (never lose a tap)
 
 
 func _ready() -> void:
@@ -45,7 +47,8 @@ func top() -> Control:
 
 func push(menu: Control) -> void:
 	if menus.is_empty():
-		_armed = false
+		_arming = true
+		_blocked.clear()
 	if top():
 		top().modulate.a = 0.55
 	menus.append(menu)
@@ -74,11 +77,19 @@ func clear() -> void:
 func step(down: Dictionary) -> void:
 	if menus.is_empty():
 		return
-	if not _armed:
-		# Wait until every button is released before taking presses.
-		if down.values().any(func(d): return d):
-			return
-		_armed = true
+	if _arming:
+		# A key still held from before the menu opened (the press that
+		# opened it, or walking into a fight) is ignored until let go;
+		# everything else works at once.
+		_arming = false
+		for action in down:
+			if down[action]:
+				_blocked[action] = true
+	for action in _blocked.keys():
+		if not down.get(action, false):
+			_blocked.erase(action)
+	for action in _blocked:
+		down[action] = false
 	for action in ["left", "right", "up", "down"]:
 		if _repeat.feed(action, down.get(action, false)):
 			_send(action)
@@ -98,6 +109,16 @@ func step(down: Dictionary) -> void:
 ## the menu won't be cancelled; a right click is cancel.
 func _input(event: InputEvent) -> void:
 	if menus.is_empty():
+		return
+	# A fresh press is kept until the next step, so a tap shorter than a
+	# frame still counts; it also means the key was let go, so unblock it.
+	if (event is InputEventKey and event.pressed and not event.echo) or (event is InputEventJoypadButton and event.pressed):
+		for action in KEYS:
+			if (event is InputEventKey and event.physical_keycode in KEYS[action]) \
+					or (event is InputEventJoypadButton and event.button_index in PADS[action]):
+				if not _arming:
+					_blocked.erase(action)
+					_pressed[action] = true
 		return
 	var pos: Variant = null
 	if event is InputEventMouseButton and event.pressed:
@@ -138,6 +159,18 @@ func _process(delta: float) -> void:
 		for action in KEYS:
 			down[action] = KEYS[action].any(func(k): return Input.is_physical_key_pressed(k)) \
 				or PADS[action].any(func(b): return Input.is_joy_button_pressed(0, b))
+		var taps := _pressed
+		_pressed = {}
+		for action in taps:
+			if not down[action]:
+				# Pressed and let go between steps: show the step a press,
+				# then a release, so it fires exactly once.
+				var once := down.duplicate()
+				once[action] = true
+				step(once)
+				if menus.is_empty():
+					_acc = 0.0
+					return
 		step(down)
 		if menus.is_empty():
 			_acc = 0.0

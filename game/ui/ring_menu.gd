@@ -27,6 +27,7 @@ var live: Callable
 var sticky := false
 var _hits: Array = []  # [[centre, radius, index]] as last drawn
 var _focus_back := ""  # what was selected before something took focus
+var _mouse_at := -100000  # when the mouse last moved (ms)
 
 
 static func make(menu_title: String, entries: Array, at: Node3D) -> RingMenu:
@@ -134,6 +135,11 @@ func _turn(dir: int, sound := true) -> void:
 	_tween.tween_property(self, "_angle", target, TURN_S)
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse_at = Time.get_ticks_msec()
+
+
 func _process(_delta: float) -> void:
 	if live.is_valid():
 		var keep: String = current().get("id", "")
@@ -158,7 +164,9 @@ func _center() -> Vector2:
 func _draw() -> void:
 	var c := _center()
 	pivot_offset = c
-	draw_circle(c, RADIUS + 26, Color(0.08, 0.07, 0.1, 0.35))
+	# A soft backdrop, but none in a fight: it hid you and the foe.
+	if not sticky:
+		draw_circle(c, RADIUS + 26, Color(0.08, 0.07, 0.1, 0.3))
 	draw_arc(c, RADIUS, 0, TAU, 64, Color(1, 0.85, 0.5, 0.35), 2.0, true)
 	var n := items.size()
 	_hits.clear()
@@ -187,6 +195,13 @@ func _draw() -> void:
 		var gw := _font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_CENTER, -1, gs).x
 		draw_string(_font, p + Vector2(-gw / 2.0, gs * 0.35), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, gs,
 			Color(0.1, 0.08, 0.06) if on else Color(1, 1, 1, 0.6 + 0.4 * front))
+	# What a click would pick, while the mouse is in use.
+	if Time.get_ticks_msec() - _mouse_at < 2500:
+		var mp := get_viewport().get_mouse_position()
+		for h in _hits:
+			if mp.distance_to(h[0]) <= h[1]:
+				draw_arc(h[0], h[1] - 4.0, 0, TAU, 32, Color(1, 1, 1, 0.85), 3.0, true)
+				break
 	# The chosen command's name, under the ring, and its title above.
 	var it := current()
 	if not it.is_empty():

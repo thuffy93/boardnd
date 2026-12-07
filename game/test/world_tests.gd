@@ -70,7 +70,7 @@ func _exits_join_the_places() -> void:
 	for e in z.def.exits:
 		_check.call(WorldDef.MAPS.has(e.to), "the hub's %s exit leads somewhere" % e.id)
 		var back: Array = WorldDef.MAPS[e.to].exits.filter(func(x): return x.to == home)
-		_check.call(not back.is_empty(), "and %s leads back" % e.to)
+		_check.call(not back.is_empty() or WorldDef.MAPS[e.to].get("gen", {}).get("back", "") == home, "and %s leads back" % e.to)
 	for m in WorldDef.MAPS:
 		for e in WorldDef.MAPS[m].exits:
 			var there: Dictionary = WorldDef.MAPS[e.to]
@@ -94,13 +94,6 @@ func _exits_join_the_places() -> void:
 	z.creatures.s.pos = Zone._v2(z.def.exits[1].pos)
 	var ev := Zone.request(z, "s", {"type": "travel"})
 	_check.call(_has(ev, "travel", {"to": "marsh"}), "walking into an exit travels")
-	z = _open(v, "hills", 2)
-	z.creatures.bones1.mode = "fight"
-	z.creatures.f.pos = z.creatures.bones1.pos + Vector2(0, 1)
-	_ticks(z, 1)
-	z.creatures.s.pos = Zone._v2(z.def.exits[0].pos)
-	ev = Zone.request(z, "s", {"type": "travel"})
-	_check.call(_has(ev, "rejected"), "but not while a friend is in a fight")
 
 
 func _rumours_teach_you_about_incidents() -> void:
@@ -168,8 +161,7 @@ func _graves_by_talk_or_by_knife() -> void:
 	z = _open(v, "marsh", 1)
 	ev = _talk(z, "f", "thief", "fight")
 	_check.call(_has(ev, "hostile", {"id": "thief"}) and z.creatures.thief.kind == "monster", "picking a fight turns the thief into a foe")
-	ev = _ticks(z, 2)
-	_check.call(_has(ev, "bound", {"id": "f", "foe": "thief"}), "and you're in it")
+	_check.call(z.creatures.thief.mode == "fight", "and it's after you")
 	ev = Zone._damage(z, z.creatures.thief, 150, "f")
 	_check.call(_has(ev, "flee", {"how": "yield"}) and WorldState.flag(v, "hasLantern"), "beaten, the thief yields the lantern")
 

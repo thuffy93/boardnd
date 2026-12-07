@@ -52,9 +52,7 @@ func target() -> Dictionary:
 		if t.kind == "quester":
 			return {"id": it.id, "kind": "down"}
 		return {"id": it.id, "kind": "obstacle" if t.thing.kind == "obstacle" else "thing"}
-	var foe = Zone._nearest(me.pos, Zone.hostiles(z))
-	if foe != null and me.pos.distance_to(foe.pos) <= FOE_REACH:
-		return {"id": foe.id, "kind": "foe"}
+	# Monsters aren't fought, only run from: never a target.
 	var best = null
 	for id in z.order:
 		var q: Dictionary = z.creatures[id]
@@ -85,6 +83,20 @@ func act() -> void:
 ## else opens its ring.
 func act_on(id: String) -> void:
 	var t: Dictionary = Game.zone.creatures.get(id, {})
+	# A friend: one press does the obvious thing (help up, take or let go
+	# of a hand). No ring: the game is one button.
+	if t.get("kind", "") == "quester":
+		var me := _me()
+		if t.state == "downed":
+			_send({"type": "interact", "target": id})
+		elif WorldState.chain_of(Game.zone.world, me.id).has(id):
+			_send({"type": "unlink"})
+		else:
+			_send({"type": "link", "target": id})
+		return
+	if t.get("kind", "") == "monster":
+		world.hud.toast("You can't fight it. Run!")
+		return
 	if t.has("thing") and t.kind != "monster" and t.thing.kind == "npc":
 		var it := Zone.interactable(Game.zone, _me())
 		if it.get("id", "") == id and not it.ok:

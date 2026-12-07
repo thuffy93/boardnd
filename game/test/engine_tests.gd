@@ -166,22 +166,6 @@ func _items_in_and_out_of_a_fight() -> void:
 	Items.add(b.sheet, "tonic")
 	ev = Zone.request(z, "f", {"type": "use_item", "item": "tonic"})
 	_check.call(_has(ev, "powUp") and int(b.pow) == mini(12, int(b.powMax)), "a tonic restores POW")
-	# In a fight it's a turn: it takes a moment, then the foe may answer.
-	b.pos = z.creatures.bones1.pos + Vector2(0, 2)
-	_ticks(z, 3)
-	_check.call(Zone.bound(b), "the fighter is in a fight")
-	_ticks(z, 80)
-	b.hp = 5
-	b.state = "idle"
-	z.creatures.bones1.state = "idle"
-	Items.add(b.sheet, "salve")
-	ev = Zone.request(z, "f", {"type": "use_item", "item": "salve"})
-	_check.call(_has(ev, "acting", {"kind": "item"}) and _bag(z, "f").has("salve"), "in a fight, using an item is an action")
-	ev = _ticks(z, Zone.ITEM_TICKS)
-	_check.call(_has(ev, "healed", {"id": "f"}) and _has(ev, "windup", {"target": "f"}), "it heals when done, and the foe answers the turn")
-	Items.add(b.sheet, "club")
-	ev = Zone.request(z, "f", {"type": "equip", "item": "club"})
-	_check.call(_has(ev, "rejected"), "no changing gear mid-fight")
 
 
 func _giving_selling_and_loot() -> void:
@@ -309,6 +293,20 @@ func _menu_stack() -> void:
 	ms.step({})
 	ms.step({"ok": true})
 	_check.call(a.got == ["ok"], "then presses reach it")
+	var c := DummyMenu.new()
+	ms.push(c)
+	ms.pop()
+	ms.clear()
+	ms.push(c)
+	ms.step({"down": true})
+	ms.step({"down": true, "ok": true})
+	_check.call(c.got == ["ok"], "a key held as the menu opened (walking into a fight) blocks only itself")
+	ms.step({})
+	ms.step({"down": true})
+	_check.call(c.got == ["ok", "down"], "and works again once let go")
+	ms.clear()
+	ms.push(a)
+	ms.step({})
 	ms.push(b)
 	ms.step({"right": true})
 	_check.call(b.got == ["right"] and a.got == ["ok"], "only the menu on top gets the controls")
@@ -416,7 +414,7 @@ func _floating_text() -> void:
 	_check.call(f.stacks.has("bones") and FloatLines.alpha(f.stacks.bones.back()) < FloatLines.ALPHA * 0.6, "late in life it fades")
 	for i in FloatLines.LIFE:
 		f.step()
-	_check.call(not f.stacks.has("bones"), "and is gone after 120 frames")
+	_check.call(not f.stacks.has("bones"), "and is gone when its life is up")
 
 
 func _settings() -> void:

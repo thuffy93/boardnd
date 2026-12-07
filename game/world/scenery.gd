@@ -121,6 +121,107 @@ func model(path: String, pos: Vector3, rot_y := 0.0, scale_ := S, parent: Node =
 	return n
 
 
+## Scenery nothing refers to again (treelines, scatter) is never made into
+## nodes: each copy is a transform, drawn as one MultiMesh per model.
+## Hundreds of trees cost a handful of draw calls and no instancing.
+var _batches := {}
+var _folk := {}
+static var _parts := {}
+
+
+## Loads every model on a background thread once the first place is up, so
+## a first visit elsewhere doesn't stall on the disk. Held here, or the
+## resource cache would let them go again.
+static var _warm: Array = []
+
+
+func warm_models() -> void:
+	if not _warm.is_empty():
+		return
+	var queue: Array = []
+	var dirs := ["res://assets/kaykit"]
+	while not dirs.is_empty():
+		var d: String = dirs.pop_back()
+		for f in ResourceLoader.list_directory(d):
+			if f.ends_with("/"):
+				dirs.append(d + "/" + f.trim_suffix("/"))
+			elif f.get_extension() in ["gltf", "glb"]:
+				queue.append(d + "/" + f)
+	for path in queue:
+		if not ResourceLoader.has_cached(path):
+			ResourceLoader.load_threaded_request(path, "", true)
+			_warm.append(path)
+	while not _warm.is_empty() and is_inside_tree():
+		await get_tree().create_timer(0.25).timeout
+		for i in range(_warm.size() - 1, -1, -1):
+			var path = _warm[i]
+			if not path is String:
+				continue
+			var st := ResourceLoader.load_threaded_get_status(path)
+			if st == ResourceLoader.THREAD_LOAD_LOADED:
+				_warm[i] = ResourceLoader.load_threaded_get(path)
+			elif st != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				_warm.remove_at(i)
+		if _warm.all(func(x): return not x is String):
+			break
+
+
+func _exit_tree() -> void:
+	for p in _folk.values():
+		if is_instance_valid(p):
+			p.free()
+	_folk.clear()
+
+
+func batched(path: String, pos: Vector3, rot_y := 0.0, scale_ := S) -> void:
+	var part := _part(path)
+	if part.is_empty():
+		model(path, pos, rot_y, scale_)
+		return
+	if not _batches.has(path):
+		_batches[path] = []
+	var t := Transform3D(Basis(Vector3.UP, rot_y).scaled(Vector3.ONE * scale_), pos)
+	_batches[path].append(t * part.local)
+
+
+## A single-mesh model's mesh, material and place within the model (cached;
+## empty for a model of several meshes, which can't be batched).
+static func _part(path: String) -> Dictionary:
+	if not _parts.has(path):
+		var n: Node = load(W + path).instantiate()
+		var found: Array = n.find_children("*", "MeshInstance3D", true, false)
+		var info := {}
+		if found.size() == 1:
+			var m: MeshInstance3D = found[0]
+			var local := Transform3D.IDENTITY
+			var k: Node = m
+			while k != n:
+				local = (k as Node3D).transform * local
+				k = k.get_parent()
+			info = {"mesh": m.mesh, "local": local, "material": m.material_override, "layers": m.layers}
+		n.free()
+		_parts[path] = info
+	return _parts[path]
+
+
+func _batch() -> void:
+	for path in _batches:
+		var part: Dictionary = _parts[path]
+		var list: Array = _batches[path]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = part.mesh
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = part.material
+		mmi.layers = part.layers
+		_root.add_child(mmi)
+	_batches = {}
+
+
 func wall(size: Vector3, pos: Vector3, rot_y := 0.0, parent: Node = null) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
@@ -215,8 +316,65 @@ func set_lantern(l: Dictionary, lit: bool) -> void:
 # ---------------------------------------------------------------- a whole map
 
 ## Tears down the last place and builds this one. Returns `site`.
+# ---------------------------------------------------------------- the collapse
+
+var _crumble := {}  # Vector2i -> the quad showing it cracked or gone
+static var _crack_mat: StandardMaterial3D
+static var _hole_mat: StandardMaterial3D
+
+
+## Shows a wave of a collapsing floor: "crack" (it's about to go), "drop"
+## (a hole now), "mend" (God braced it).
+func crumble(z: Dictionary, phase: String, cells: Array) -> void:
+	if _root == null or not z.def.has("grid"):
+		return
+	if _crack_mat == null:
+		_crack_mat = StandardMaterial3D.new()
+		_crack_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_crack_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_crack_mat.albedo_color = Color(1.0, 0.45, 0.1, 0.35)
+		_hole_mat = StandardMaterial3D.new()
+		_hole_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_hole_mat.albedo_color = Color(0.0, 0.0, 0.0)
+	var tile := float(z.def.grid.tile)
+	for xy in cells:
+		var c := Vector2i(int(xy[0]), int(xy[1]))
+		var old = _crumble.get(c)
+		if old != null and is_instance_valid(old):
+			old.queue_free()
+		_crumble.erase(c)
+		if phase == "mend":
+			continue
+		var q := MeshInstance3D.new()
+		var m := QuadMesh.new()
+		m.size = Vector2(tile, tile) * (0.92 if phase == "crack" else 1.02)
+		m.orientation = PlaneMesh.FACE_Y
+		q.mesh = m
+		q.material_override = _crack_mat if phase == "crack" else _hole_mat
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var p := FloorGen.centre(z.def, c)
+		q.position = Vector3(p.x, 0.04 if phase == "drop" else 0.03, p.y)
+		_root.add_child(q)
+		_crumble[c] = q
+
+
+## A floor that was already crumbling when you arrived.
+func crumble_all(z: Dictionary) -> void:
+	_crumble.clear()
+	var pic: Dictionary = z.get("crumble", {})
+	crumble(z, "drop", pic.get("gone", []))
+	crumble(z, "crack", pic.get("cracked", []))
+
+
 func build_map(z: Dictionary) -> Dictionary:
 	if _root:
+		# Townsfolk are kept for the next visit: a person is the costliest
+		# thing to build (a rigged model, its materials and animations).
+		for id in site:
+			var n = site[id]
+			if is_instance_valid(n) and n is Puppet and n.get_parent() == _root and not n.has_meta("monster"):
+				_root.remove_child(n)
+				_folk[id] = n
 		_root.queue_free()
 	_root = Node3D.new()
 	_root.name = "Map_" + z.map
@@ -238,14 +396,40 @@ func build_map(z: Dictionary) -> Dictionary:
 		_build_ground(z)
 		_build_edges(z)
 		call("_dress_" + z.map, z)
+		_batch()
 	_build_things(z)
 	set_palette(_def.palette, true)
 	return site
 
 
+static var _noise_tex: NoiseTexture2D
+static var _ground_shader: Shader
+
+
+## One seamless value-noise tile shared by every ground (features every 16
+## texels, so a sample at p/16 matches unit-cell noise at p).
+static func _ground_noise() -> NoiseTexture2D:
+	if _noise_tex == null:
+		var fn := FastNoiseLite.new()
+		fn.noise_type = FastNoiseLite.TYPE_VALUE_CUBIC
+		fn.frequency = 1.0 / 16.0
+		fn.fractal_type = FastNoiseLite.FRACTAL_NONE
+		_noise_tex = NoiseTexture2D.new()
+		_noise_tex.width = 256
+		_noise_tex.height = 256
+		_noise_tex.seamless = true
+		_noise_tex.generate_mipmaps = true
+		_noise_tex.noise = fn
+	return _noise_tex
+
+
 func _build_ground(_z: Dictionary) -> void:
-	var sh := Shader.new()
-	sh.code = """
+	# One shader for every ground: a new Shader per map would recompile it
+	# (a visible hitch on a GPU) each time a place is entered.
+	if _ground_shader == null:
+		_ground_shader = Shader.new()
+	var sh := _ground_shader
+	if sh.code == "": sh.code = """
 shader_type spatial;
 render_mode diffuse_toon, specular_disabled;
 uniform vec3 grass_a : source_color = vec3(0.33, 0.47, 0.24);
@@ -258,19 +442,17 @@ uniform vec3 clearing = vec3(0.0, 0.0, 0.0);
 uniform float brook_z = 0.0;
 uniform float has_brook = 0.0;
 uniform float bog = 0.0;
-varying vec3 wpos;
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
+// Noise from a tiling texture (16 texels per unit cell): cheap, and exact
+// at low float precision, where arithmetic noise on world coordinates bands.
+uniform sampler2D noise_tex : repeat_enable, filter_linear;
+float noise(vec2 p) { return texture(noise_tex, p / 16.0).r; }
 float seg(vec2 p, vec2 a, vec2 b) {
 	vec2 ab = b - a; float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
 	return length(p - (a + ab * t));
 }
 void fragment() {
-	vec2 p = wpos.xz;
+	// World position from the view (a varying loses precision on GL/phones).
+	vec2 p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
 	float n = noise(p * 0.3) * 0.65 + noise(p * 1.9) * 0.35;
 	vec3 g = mix(grass_b, grass_a, n);
 	float wob = (noise(p * 1.1) - 0.5) * 0.9;
@@ -297,6 +479,7 @@ void fragment() {
 """
 	var m := ShaderMaterial.new()
 	m.shader = sh
+	m.set_shader_parameter("noise_tex", _ground_noise())
 	var paths: Array = []
 	for seg in _def.get("paths", []):
 		paths.append(Vector4(seg[0], seg[1], seg[2], seg[3]))
@@ -376,7 +559,7 @@ func _build_edges(_z: Dictionary) -> void:
 				for row in 3:
 					var p := a + dir * (s + _rng.randf_range(-0.6, 0.6)) + out * (1.0 + row * 2.4 + _rng.randf_range(0, 1.2))
 					var kind: String = TREES[_rng.randi() % 2] if _def.palette != "hills" or _rng.randf() < 0.5 else "decoration/nature/tree_single_A_cut.gltf"
-					model(kind, Vector3(p.x, 0, p.y), _rng.randf() * TAU, _rng.randf_range(4.0, 5.6))
+					batched(kind, Vector3(p.x, 0, p.y), _rng.randf() * TAU, _rng.randf_range(4.0, 5.6))
 			s += _rng.randf_range(1.7, 2.5)
 	# Hills and crags far out, fading into the fog.
 	for i in 10:
@@ -426,7 +609,7 @@ func _scatter(count: int, kinds: Array, scale_range := Vector2(3.6, 5.4), solid 
 		if not _clear_of(p, 0.5):
 			continue
 		var kind: String = kinds[_rng.randi() % kinds.size()]
-		model(kind, Vector3(p.x, 0, p.y), _rng.randf() * TAU, _rng.randf_range(scale_range.x, scale_range.y))
+		batched(kind, Vector3(p.x, 0, p.y), _rng.randf() * TAU, _rng.randf_range(scale_range.x, scale_range.y))
 		if solid and kind.contains("tree"):
 			wall(Vector3(0.8, 3, 0.8), Vector3(p.x, 1.5, p.y))
 		_avoid.append([p, 1.6])
@@ -650,7 +833,10 @@ func _build_things(z: Dictionary) -> void:
 		var at := Vector3(c.pos.x, 0, c.pos.y)
 		match t.kind:
 			"npc":
-				var p := Puppet.make("res://assets/kaykit/characters/%s.glb" % t.look, t.gear, 1.3)
+				var p: Puppet = _folk.get(c.id)
+				if p == null or not is_instance_valid(p):
+					p = Puppet.make("res://assets/kaykit/characters/%s.glb" % t.look, t.gear, 1.3)
+				_folk.erase(c.id)
 				p.position = at
 				p.rotation.y = _face_toward_center(c.pos)
 				_root.add_child(p)
@@ -662,6 +848,8 @@ func _build_things(z: Dictionary) -> void:
 				site[c.id].position = at
 			"use":
 				thing_node(c)
+			"junk":
+				junk_node(c)
 			"obstacle":
 				var n := Node3D.new()
 				n.position = at
@@ -766,6 +954,33 @@ func thing_node(c: Dictionary) -> void:
 			site[c.id] = n
 
 
+## Junk: the prop, spinning and bobbing over a glow, so it reads as
+## something to grab from across the room.
+func junk_node(c: Dictionary) -> Node3D:
+	var t: Dictionary = c.thing
+	var n := Node3D.new()
+	n.position = Vector3(c.pos.x, 0, c.pos.y)
+	_root.add_child(n)
+	var spin := Node3D.new()
+	spin.position.y = 0.45
+	n.add_child(spin)
+	var big := clampf(0.9 + float(t.value) / 30.0, 0.9, 2.0)
+	model(t.model, Vector3.ZERO, 0.0, 1.4 * big, spin)
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.5
+	ring.outer_radius = 0.6
+	var gold := float(t.value) >= 20.0
+	var r := mesh(ring, Vector3(0, 0.04, 0), World.glow(Color("ffd84a") if gold else Color("7fe0ff"), 2.2 if gold else 1.4), n)
+	r.scale = Vector3(1, 0.2, 1)
+	var tw := n.create_tween().set_loops()
+	tw.tween_property(spin, "rotation:y", TAU, 2.4).from(0.0)
+	var bob := n.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+	bob.tween_property(spin, "position:y", 0.75, 0.7)
+	bob.tween_property(spin, "position:y", 0.45, 0.7)
+	site[c.id] = n
+	return n
+
+
 func _edge_rock(c: Vector2i) -> bool:
 	if FloorGen.open_cell(_def, c):
 		return false
@@ -780,6 +995,7 @@ func make_monster(c: Dictionary) -> Puppet:
 	var st: Dictionary = WorldDef.MONSTERS[c.type]
 	var folder := "monsters" if String(st.look).begins_with("Skeleton") else "characters"
 	var p := Puppet.make("res://assets/kaykit/%s/%s.glb" % [folder, st.look], st.get("gear", []), float(st.height))
+	p.set_meta("monster", true)
 	if c.type == "skeleton":
 		_attach(p, "handslot.r", "res://assets/kaykit/gear/sword_1handed.gltf")
 	if folder == "monsters":

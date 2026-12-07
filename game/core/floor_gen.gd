@@ -88,6 +88,18 @@ static func generate(id: String, spec: Dictionary, seed: int) -> Dictionary:
 				items.append(it)
 		def.things.append({"id": "cache", "kind": "use", "name": "Cache", "pos": _arr(_pos(def, _mid(r))),
 			"action": "loot", "items": items, "prompt": "Open the cache", "look": "cache"})
+	if g.has("junk"):
+		# Junk everywhere but the start room: rarer finds lie deeper in.
+		var picks: Array = []
+		for j in WorldDef.JUNK:
+			picks.append([j, int(j[3])])
+		for i in int(g.junk.count):
+			var room: Rect2i = rooms[1 + Rng.next_int(rng, rooms.size() - 1)]
+			var cell := room.position + Vector2i(Rng.next_int(rng, room.size.x), Rng.next_int(rng, room.size.y))
+			var j: Array = Rng.pick_weighted(rng, picks)
+			var value := maxi(1, int(round(float(j[2]) * float(g.junk.get("mult", 1.0)))))
+			def.things.append({"id": "junk%d" % i, "kind": "junk", "name": j[0], "model": j[1], "value": value,
+				"pos": _arr(_pos(def, cell))})
 	if not rest.is_empty() and g.has("house"):
 		var r: Rect2i = rooms[rest.pop_front()]
 		def.spawns.append({"at": _arr(_pos(def, _mid(r))), "table": g.house, "house": true})

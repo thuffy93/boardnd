@@ -82,6 +82,21 @@ static func _buf(seconds: float) -> PackedFloat32Array:
 static func sfx(name: String) -> AudioStreamWAV:
 	var b := _buf(0.6)
 	match name:
+		"bonk":
+			# A cartoon boing: a square note sliding down, with a knock.
+			b = _buf(0.45)
+			_noise(b, 0, 0.05, 0.5, 60)
+			_tone(b, 0.01, 0.4, 520, 0.35, "square", 0.002, 7, -850.0)
+		"crumble":
+			# Floor giving way: a low rolling rumble with a crack on top.
+			b = _buf(0.9)
+			_noise(b, 0, 0.85, 0.55, 3.5, 0.9, 7)
+			_noise(b, 0, 0.06, 0.45, 50, 0.0, 3)
+			_tone(b, 0, 0.8, 70, 0.3, "tri", 0.01, 4, -30.0)
+		"fall":
+			# A cartoon whistle down.
+			b = _buf(0.7)
+			_tone(b, 0, 0.65, 1400, 0.22, "sine", 0.01, 2.5, -1600.0)
 		"blip":
 			b = _buf(0.04)
 			_tone(b, 0, 0.04, 1250, 0.25, "square", 0.002, 60)

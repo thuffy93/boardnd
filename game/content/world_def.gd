@@ -234,6 +234,7 @@ const MAPS := {
 			{"id": "east", "to": "marsh", "pos": [19.5, 0], "arrive": [-18, 0], "label": "Marsh"},
 			{"id": "west", "to": "hills", "pos": [-19.5, 0], "arrive": [12, 0], "label": "Grave Hills"},
 			{"id": "south", "to": "farm", "pos": [0, 19.5], "arrive": [0, -10], "label": "Mill Farm"},
+			{"id": "pit", "to": "cave1", "pos": [11, 11], "label": "The Pit", "stairs": true},
 		],
 		"things": [
 			{"id": "elder", "kind": "npc", "name": "Elder", "pos": [-4.5, -2.5], "look": "Mage", "gear": ["2H_Staff"], "talk": "elder"},
@@ -301,8 +302,7 @@ const MAPS := {
 		"name": "Grave Hills", "palette": "hills", "bounds": [-28, -18, 46, 36], "arrive": [12, 0], "seen": "hillsSeen",
 		"paths": [[18, 0, -6, -2], [-6, -2, -13, -4]],
 		"scenes": [{"on": "enter", "scene": "hills_first", "once": "hillsScene", "if": {"not": "gravesDone"}}],
-		"exits": [{"id": "east", "to": "town", "pos": [17.5, 0], "arrive": [-14, 0], "label": "Town"},
-			{"id": "cave", "to": "cave1", "pos": [-27.5, 13], "label": "Hollow Cave"}],
+		"exits": [{"id": "east", "to": "town", "pos": [17.5, 0], "arrive": [-14, 0], "label": "Town"}],
 		"things": [
 			{"id": "stone", "kind": "use", "name": "Gravestone", "pos": [-4, -8], "action": "read", "prompt": "Read the gravestone",
 				"text": "\"While the lantern burns at the door, the dead sleep.\" The hook by the tomb door is empty.",
@@ -342,28 +342,91 @@ const MAPS := {
 	# `cache` fills the reward room. `clock`: after `warn` seconds spent on the
 	# floor, more monsters come every `every` seconds.
 	"cave1": {
-		"name": "Hollow Cave 1F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
+		"name": "The Pit 1F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
 		"gen": {"floor": 1, "w": 28, "h": 22, "rooms": 6, "next": "cave2",
-			"back": "hills", "back_arrive": [-23, 13], "back_label": "Grave Hills",
+			"back": "town", "back_arrive": [9, 9], "back_label": "Climb out",
+			"junk": {"count": 9, "mult": 1.0},
 			"spawn": [["minions", 3], ["skulker", 2], ["", 3]], "house": [["caller_pack", 1]],
 			"cache": {"count": 2, "table": [["salve", 3], ["bread", 3], ["antidote", 1], ["silver", 2]]},
 			"clock": {"warn": 180, "every": 60}}},
 	"cave2": {
-		"name": "Hollow Cave 2F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
+		"name": "The Pit 2F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
 		"gen": {"floor": 2, "w": 28, "h": 22, "rooms": 7, "next": "cave3",
+			"back": "town", "back_arrive": [9, 9], "back_label": "Climb out",
+			"junk": {"count": 10, "mult": 1.6},
 			"spawn": [["minions", 3], ["caller_pack", 2], ["skulkers", 1], ["", 2]], "house": [["crowd", 1]],
 			"cache": {"count": 2, "table": [["salve", 3], ["bread", 2], ["tonic", 2], ["moonstone", 1], ["revivestone", 1]]},
 			"clock": {"warn": 180, "every": 50}}},
 	"cave3": {
-		"name": "Hollow Cave 3F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
+		"name": "The Pit 3F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
 		"gen": {"floor": 3, "w": 28, "h": 22, "rooms": 7,
-			"back": "hills", "back_arrive": [-23, 13], "back_label": "Climb out",
+			"back": "town", "back_arrive": [9, 9], "back_label": "Climb out",
+			"junk": {"count": 11, "mult": 2.5},
 			"spawn": [["caller_pack", 3], ["skulkers", 2], ["bones", 1], ["", 1]], "house": [["crowd", 1]], "guard": [["bones", 1]],
 			"cache": {"count": 3, "table": [["salve", 2], ["bread", 2], ["herb", 1], ["moonstone", 2], ["lifestone", 1]]},
 			"goal": [{"id": "farmhand", "kind": "npc", "name": "Farmhand", "look": "Rogue_Hooded", "gear": [], "talk": "farmhand",
 				"if": {"not": "farmhandFound"}}],
 			"clock": {"warn": 180, "every": 40}}},
 }
+
+## Junk: what lies around the Pit, picked up by walking over it and worth
+## coin once carried out. [name, model, value, weight]; a floor's `mult`
+## scales the value. Placeholder props for now.
+const JUNK := [
+	["Damp Sack of Vibes", "decoration/props/sack.gltf", 4, 10],
+	["Rock That Looks Like Dad", "decoration/props/resource_stone.gltf", 3, 10],
+	["Emotional Support Bucket", "decoration/props/bucket_water.gltf", 5, 8],
+	["Barrel of Mystery Juice", "decoration/props/barrel.gltf", 6, 8],
+	["Box (Do Not Open)", "decoration/props/crate_A_small.gltf", 7, 8],
+	["Flag of No Country", "decoration/props/flag_red.gltf", 5, 6],
+	["Bullseye (Missed)", "decoration/props/target.gltf", 6, 6],
+	["Sus Stick", "../gear/staff.gltf", 8, 6],
+	["Very Pointy Dagger", "../gear/dagger.gltf", 9, 5],
+	["Shield That Has Seen Things", "../gear/shield_round.gltf", 10, 5],
+	["Book of Forbidden Recipes", "../gear/spellbook_closed.gltf", 12, 4],
+	["Wizard's Lost Wand", "../gear/wand.gltf", 14, 3],
+	["Ladder to Nowhere", "decoration/props/ladder.gltf", 18, 2],
+	["Wheelbarrow of Destiny", "decoration/props/wheelbarrow.gltf", 25, 2],
+	["Golden Axe of Some Guy", "../gear/axe_1handed.gltf", 40, 1],
+]
+
+## Bonked: how long a monster loses interest after knocking someone down
+## (ticks), and the share of carried loot that spills where you fell.
+const BONK_REST := 60
+const BONK_SPILL := 0.5
+const BONK_FULL := 300  # after a bonk a monster ignores everyone for 10 s
+
+
+## God mode: the host plays the Pit. Chaos is earned from what players do
+## down there and spent on miracles. `aim`: "spot" (click the map),
+## "player" (click someone), or "" (the whole floor).
+const CHAOS_START := 20
+const CHAOS_MAX := 200
+## Chaos pays for drama, not cruelty: wipes earn little; near-escapes, falls
+## survived and rescues earn most. Plus a tenth of every banked haul.
+const CHAOS_FOR := {"grabbed": 1, "bonk": 1, "wiped": 2}
+const CHAOS_CLOSE_CALL := 17  # banked mid-collapse: this minus 2 per wave still to fall (min 3)
+const CHAOS_PER_FLOOR_FALLEN := 5  # banked after falling: per floor fallen this dive
+const CHAOS_RESCUE := 10  # someone brought a friend's pack home
+const MIRACLES := {
+	"bait": {"name": "Golden Bait", "cost": 10, "aim": "spot", "text": "Something shiny appears...",
+		"detail": "Drop a juicy golden idol. Greed does the rest."},
+	"wake": {"name": "Wake the Dead", "cost": 15, "aim": "spot", "text": "The floor rattles. Something is coming.",
+		"detail": "A pack rises where you point, already hunting."},
+	"mark": {"name": "Marked", "cost": 20, "aim": "player", "text": "%s has been MARKED. Everything wants them.",
+		"detail": "Every monster on the floor hunts one player."},
+	"bless": {"name": "Blessed Junk", "cost": 20, "aim": "", "text": "Blessed junk! Everything here is worth double!",
+		"detail": "Doubles the junk on this floor. Lures them deeper."},
+	"shake": {"name": "Shake", "cost": 25, "aim": "", "text": "The Pit SHAKES! The floor is giving way!",
+		"detail": "The next stretch of floor crumbles now (or the collapse starts)."},
+	"brace": {"name": "Brace", "cost": 10, "aim": "", "text": "The floor steadies... for now.",
+		"detail": "Holds the next crumble off a while. Mercy, or a longer tease."},
+}
+## The collapse (Collapse): waves of tiles crack, then drop, toward the way out.
+const CRUMBLE_WAVES := 6
+const CRUMBLE_EVERY := 180  # ticks between waves
+const CRACK_TICKS := 60  # how long a wave shows its cracks before it drops
+
 
 ## What people say. Each entry is a bark ("line", with optional ops) or a
 ## conversation ("greeting" + "choices"). The first entry whose "if" holds is

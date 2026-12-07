@@ -21,6 +21,9 @@ extends RefCounted
 
 const TICK_RATE := 30
 const BIND_RANGE := 3.0
+const BONK_RANGE := 1.3
+const GRAB_RANGE := 1.4
+const SAFE_TICKS := 60  # just helped up: nothing bonks you for 2 s
 const INTERACT_RANGE := 2.4
 const EXIT_RANGE := 2.6
 const ATTACK_DUR := 18
@@ -360,11 +363,11 @@ static func interactable(z: Dictionary, c: Dictionary) -> Dictionary:
 	for id in z.order:
 		var d: Dictionary = z.creatures[id]
 		if id != c.id and d.state == "downed" and here.distance_to(d.pos) < INTERACT_RANGE:
-			return {"id": id, "prompt": "Help %s up (costs them Exp)" % d.name, "ok": true}
+			return {"id": id, "prompt": "Help %s up" % d.name, "ok": true}
 	var best := {}
 	var best_d := INF
 	for t in z.creatures.values():
-		if not t.has("thing") or t.kind == "monster" or t.state == "gone":
+		if not t.has("thing") or t.kind == "monster" or t.state == "gone" or t.thing.kind == "junk":
 			continue
 		var reach: float = t.thing.get("reach", INTERACT_RANGE) + (0.5 if t.thing.kind == "obstacle" else 0.0)
 		var d: float = here.distance_to(t.pos)
@@ -534,6 +537,7 @@ static func _revive(t: Dictionary, frac: float, by: String) -> Array:
 	t.state = "idle"
 	t.hp = maxi(1, int(max_hp(t) * frac))
 	t.status.clear()
+	t.safe_until = -1  # set by the zone tick: a moment's grace to get away
 	return [{"t": "revived", "id": t.id, "by": by, "hp": t.hp}]
 
 
@@ -947,6 +951,11 @@ static func _travel(z: Dictionary, c: Dictionary) -> Array:
 		if dungeon(z) and not WorldDef.MAPS[e.to].has("gen") and o != c.owner:
 			events.append_array(WorldState.bank(z.world, o))
 		events.append_array(_leave(z, o, e.to, arrive, "stairs" if e.get("stairs", false) else "walk"))
+	# Out while the floor comes down: a close call (how many waves were left).
+	if Collapse.active(z) and not Collapse.done(z):
+		for ev in events:
+			if ev.t == "banked":
+				ev.waves_left = z.crumble.waves.size() - int(z.crumble.i)
 	return events
 
 
@@ -1020,6 +1029,9 @@ static func tick(z: Dictionary) -> Array:
 					events.append_array(_tick_status(z, c))
 				events.append_array(_tick_monster(z, c))
 			"object":
+				if c.thing.kind == "junk" and c.state != "gone":
+					events.append_array(_grab_junk(z, c))
+					continue
 				if c.thing.has("seen") and c.state != "gone" and not WorldState.flag(z.world, c.thing.seen):
 					for q in standing_party(z):
 						if q.pos.distance_to(c.pos) <= SEEN_RANGE:
@@ -1028,6 +1040,7 @@ static func tick(z: Dictionary) -> Array:
 	events.append_array(_restack(z))
 	if dungeon(z) and not z.order.is_empty():
 		events.append_array(_clock(z))
+		events.append_array(Collapse.tick(z))
 	if not z.order.is_empty() and standing_party(z).is_empty():
 		events.append_array(_wipe(z))
 	return events
@@ -1404,38 +1417,81 @@ static func _tick_monster(z: Dictionary, m: Dictionary) -> Array:
 				_wander(z, m, st)
 			return events
 
-	# In the fight. Bind anyone who comes close.
+	# Hunting. No duels: whoever it touches is bonked flat.
 	for q in party:
-		if not bound(q) and int(q.unbind) <= int(z.tick) and q.pos.distance_to(m.pos) <= BIND_RANGE:
-			q.foe = m.id
-			m.bound.append(q.id)
-			if m.target == "":
-				m.target = q.id
-			events.append({"t": "bound", "id": q.id, "foe": m.id})
-	if m.bound.is_empty():
-		var leash := float(st.get("leash", 14.0))
-		if near == null or dist > leash or m.pos.distance_to(m.home) > leash * 2.0:
-			# Lost them: give up and walk home. A person who picked a fight
-			# (no sight of their own) just stands their ground.
-			if sight > 0.0:
-				m.mode = "return"
-				m.target = ""
-				events.append({"t": "giveUp", "id": m.id})
-			return events
-		_step(z, m, near.pos, 1.0, 2.0)
+		if int(q.get("safe_until", 0)) == -1:
+			q.safe_until = int(z.tick) + SAFE_TICKS
+		if q.pos.distance_to(m.pos) <= BONK_RANGE and int(q.get("safe_until", 0)) <= int(z.tick):
+			return _bonk(z, m, q)
+	# Marked by the god: it hunts that one, wherever they go.
+	var marked = z.creatures.get(m.get("marked", ""))
+	if marked != null and marked.state != "downed" and z.order.has(marked.id):
+		_step(z, m, marked.pos, 1.0, 0.6)
 		return events
-	# It only answers turns, but it won't wait forever on someone just
-	# standing there.
-	var target = z.creatures.get(m.target)
-	if target != null:
-		if target.pos != m.pos:
-			m.facing = (target.pos - m.pos).normalized()
-		if target.state == "idle":
-			m.idle += 1
-			if m.idle >= IDLE_PRESSURE:
-				events.append_array(_monster_start(z, m, target))
-		else:
-			m.idle = 0
+	var leash := float(st.get("leash", 14.0))
+	if near == null or dist > leash or m.pos.distance_to(m.home) > leash * 2.0:
+		# Lost them: give up and walk home. A person who picked a fight
+		# (no sight of their own) just stands their ground.
+		if sight > 0.0:
+			m.mode = "return"
+			m.target = ""
+			events.append({"t": "giveUp", "id": m.id})
+		return events
+	_step(z, m, near.pos, 1.0, 0.6)
+	return events
+
+
+# ---------------------------------------------------------------- junk & bonks
+
+## Walking over junk picks it up: carried until you climb out.
+static func _grab_junk(z: Dictionary, j: Dictionary) -> Array:
+	if int(j.get("unbind", 0)) > int(z.tick) or int(z.get("wiped_at", -100)) > int(z.tick) - 30:
+		return []
+	for q in standing_party(z):
+		if q.pos.distance_to(j.pos) <= GRAB_RANGE:
+			j.state = "gone"
+			var value := int(j.thing.value)
+			var events: Array = [{"t": "vanish", "id": j.id, "kind": "junk"},
+				{"t": "grabbed", "id": q.id, "name": j.thing.name, "value": value}]
+			events.append_array(WorldState.add_carried(z.world, q.owner, value,
+				{"name": j.thing.name, "value": value, "fell": int(j.thing.get("fell", 0))}))
+			return events
+	return []
+
+
+## A monster touches you: you go down, and some of what you carry spills
+## onto the floor for anyone to grab. The monster loses interest a while.
+static func _bonk(z: Dictionary, m: Dictionary, q: Dictionary) -> Array:
+	var events: Array = [{"t": "bonk", "id": q.id, "by": m.id}]
+	z.recap.append("%s bonked %s." % [m.name, q.name])
+	if z.recap.size() > 8:
+		z.recap = z.recap.slice(z.recap.size() - 8)
+	q.hp = 0
+	q.state = "downed"
+	q.act = {}
+	q.status.clear()
+	events.append({"t": "downed", "id": q.id})
+	var spill := int(WorldState.carried(z.world, q.owner) * WorldDef.BONK_SPILL)
+	if spill > 0:
+		events.append_array(WorldState.add_carried(z.world, q.owner, -spill))
+		var n := 0
+		while z.creatures.has("spill%d" % n):
+			n += 1
+		var t := {"id": "spill%d" % n, "kind": "junk", "name": "%s's spilled loot" % q.name, "model": "decoration/props/sack.gltf",
+			"value": spill, "pos": [q.pos.x, q.pos.y], "spilled": true}
+		var jc := _thing_creature(z.world, t)
+		jc.unbind = int(z.tick) + WorldDef.BONK_REST  # not grabbable the same instant
+		z.creatures[jc.id] = jc
+		events.append({"t": "spilled", "id": q.id, "thing": t, "value": spill})
+	# Satisfied: it stands a moment, then wanders home.
+	m.state = "stagger"
+	m.t = 0
+	m.act = {"dur": WorldDef.BONK_REST}
+	m.target = ""
+	m.mode = "return"
+	m.full_until = int(z.tick) + WorldDef.BONK_FULL
+	m.marked = ""
+	events.append({"t": "giveUp", "id": m.id})
 	return events
 
 
@@ -1452,7 +1508,7 @@ static func _clock(z: Dictionary) -> Array:
 	var t := int(z.clock)
 	var warn := int(clock.warn) * TICK_RATE
 	if t == warn:
-		return [{"t": "floorClock", "text": "Something in the dark has noticed you."}]
+		return Collapse.start(z)
 	if t <= warn or (t - warn) % (int(clock.every) * TICK_RATE) != 0:
 		return []
 	var standing := standing_party(z)
@@ -1488,7 +1544,7 @@ static func _clock(z: Dictionary) -> Array:
 
 ## A monster joins the fight, and calls its allies nearby to join it.
 static func _wake(z: Dictionary, m: Dictionary, why: String) -> Array:
-	if m.mode == "fight" or not alive(m):
+	if m.mode == "fight" or not alive(m) or int(m.get("full_until", 0)) > int(z.tick):
 		return []
 	var from: String = m.mode
 	m.mode = "fight"
@@ -1589,6 +1645,7 @@ static func _monster_hit(z: Dictionary, m: Dictionary, mv: Dictionary) -> Array:
 ## they carried behind in a pack on this floor, and a rescue request goes
 ## up. Gear stays on; valuables go to the lost-property keeper.
 static func _wipe(z: Dictionary) -> Array:
+	z.wiped_at = int(z.tick)  # nobody grabs anything on the way out
 	var events: Array = [{"t": "wiped", "map": z.map, "recap": z.recap.duplicate()}]
 	z.recap.clear()
 	if dungeon(z):
@@ -1624,13 +1681,13 @@ static func _leave_pack(z: Dictionary, owner: String) -> Array:
 			(safe if Items.def(it).get("kind", "") == "valuable" else items).append(it)
 		Items.bag(q.sheet).clear()
 	var coin := WorldState.carried(v, owner)
-	if coin > 0:
-		v.accounts[owner].dive = 0
+	var haul: Array = v.accounts.get(owner, {}).get("haul", []).duplicate(true)  # each piece keeps its falls
+	WorldState.drop_haul(v, owner)
 	if not safe.is_empty():
 		WorldState.add_lost(v, owner, safe, 0)
 	if items.is_empty() and coin <= 0:
 		return [{"t": "packLeft", "owner": owner, "items": 0, "bol": 0, "safe": safe.size()}]
-	var r := WorldState.post_rescue(v, owner, first.get("name", owner), z.map, items, coin)
+	var r := WorldState.post_rescue(v, owner, first.get("name", owner), z.map, items, coin, haul)
 	# It lies right where they fell, on this very floor, for as long as it lasts.
 	var t := _pack_thing(r, first.pos)
 	var pc := _thing_creature(v, t)
@@ -1682,13 +1739,23 @@ static func _pick_up_pack(z: Dictionary, c: Dictionary, target: Dictionary) -> A
 		for it in r.items:
 			events.append_array(_receive_item(z, c, it))
 		events.append_array(WorldState.add_carried(v, c.owner, int(r.bol)))
+		var mine_acct: Dictionary = v.accounts[c.owner]
+		if not mine_acct.has("haul"):
+			mine_acct.haul = []
+		mine_acct.haul.append_array(r.get("haul", []))  # carried again, falls and all
 		events.append({"t": "packFound", "id": c.id, "owner": r.owner, "own": true, "name": r.name})
 		WorldState._log(v, "%s went back down and found their own pack." % r.name)
 	else:
 		WorldState.add_lost(v, r.owner, r.items, int(r.bol))
+		# Brought home: its junk is banked as theirs, still counting its falls.
+		var saved: Array = r.get("haul", []).duplicate(true)
+		for it in saved:
+			it.rescued = true
+			it.rescued_by = c.name
+		WorldState.add_trophies(v, r.owner, saved)
 		var acct: Dictionary = v.accounts.get(c.owner, {})
 		acct.rescues = int(acct.get("rescues", 0)) + 1
-		events.append({"t": "packFound", "id": c.id, "owner": r.owner, "own": false, "name": r.name})
+		events.append({"t": "packFound", "id": c.id, "owner": r.owner, "own": false, "name": r.name, "by": c.owner})
 		WorldState._log(v, "%s found %s's pack on %s and sent it home." % [c.name, r.name, WorldDef.MAPS[z.map].name])
 	return events
 
@@ -1749,10 +1816,21 @@ static func chain_here(z: Dictionary, c: Dictionary) -> Array:
 
 
 ## The one ahead of this character in its chain, if they're here.
+## Who this one follows in its chain: the nearest standing member ahead
+## (the fallen are skipped, so whoever is behind a fallen leader leads now
+## and can turn back to help). The fallen are towed by the nearest standing
+## member, ahead of them or, failing that, behind.
 static func _ahead(z: Dictionary, c: Dictionary) -> Variant:
 	var ch := chain_here(z, c)
 	var i := ch.find(c)
-	return ch[i - 1] if i > 0 else null
+	for k in range(i - 1, -1, -1):
+		if ch[k].state != "downed":
+			return ch[k]
+	if c.state == "downed":
+		for k in range(i + 1, ch.size()):
+			if ch[k].state != "downed":
+				return ch[k]
+	return null
 
 
 ## Everyone whose characters go along when this one travels: its owner

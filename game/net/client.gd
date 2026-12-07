@@ -220,5 +220,5 @@ func _mirror(msg: Dictionary) -> Dictionary:
 	return {
 		"map": msg.map, "def": msg.get("def", WorldDef.MAPS[msg.map]), "tick": msg.tick,
 		"order": msg.order, "creatures": msg.creatures, "world": msg.world,
-		"talking": {}, "camp": {},
+		"talking": {}, "camp": {}, "crumble": msg.get("crumble", {}),
 	}

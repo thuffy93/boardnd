@@ -164,11 +164,23 @@ static func add_bol(v: Dictionary, owner: String, amount: int) -> Array:
 
 
 ## Coin found in a dungeon is carried, not banked, until you walk out.
-static func add_carried(v: Dictionary, owner: String, amount: int) -> Array:
+static func add_carried(v: Dictionary, owner: String, amount: int, item := {}) -> Array:
 	var acct = v.accounts.get(owner)
 	if acct == null or amount == 0:
 		return []
 	acct.dive = maxi(0, int(acct.get("dive", 0)) + amount)
+	# The haul: what you carry, piece by piece (each counts the floors it fell).
+	if not acct.has("haul"):
+		acct.haul = []
+	if not item.is_empty():
+		acct.haul.append(item)
+	var total := func() -> int:
+		var t := 0
+		for it in acct.haul:
+			t += int(it.value)
+		return t
+	while not acct.haul.is_empty() and total.call() > int(acct.dive):
+		acct.haul.pop_back()  # spilled
 	return [{"t": "purse", "owner": owner, "bol": int(acct.get("bol", 0)), "change": amount, "carried": acct.dive}]
 
 
@@ -177,17 +189,59 @@ static func bank(v: Dictionary, owner: String) -> Array:
 	var amount := carried(v, owner)
 	if amount <= 0:
 		return []
-	v.accounts[owner].dive = 0
+	var acct: Dictionary = v.accounts[owner]
+	acct.dive = 0
+	var haul: Array = acct.get("haul", [])
+	acct.haul = []
+	var floors := int(acct.get("dive_fell", 0))  # floors you fell this dive
+	acct.dive_fell = 0
+	var fell := 0
+	for it in haul:
+		fell = maxi(fell, int(it.get("fell", 0)))
+	add_trophies(v, owner, haul)
 	var events := add_bol(v, owner, amount)
-	events.append({"t": "banked", "owner": owner, "amount": amount})
+	events.append({"t": "banked", "owner": owner, "amount": amount, "items": haul.size(), "fell": fell, "floors": floors})
 	return events
+
+
+## Trophies: banked junk that fell floors to get here (kept, capped).
+static func add_trophies(v: Dictionary, owner: String, items: Array) -> void:
+	var acct = v.accounts.get(owner)
+	if acct == null:
+		return
+	if not acct.has("trophies"):
+		acct.trophies = []
+	for it in items:
+		if int(it.get("fell", 0)) > 0:
+			acct.trophies.append(it)
+	while acct.trophies.size() > 50:
+		acct.trophies.pop_front()
+
+
+## Falling a floor: everything you carry has fallen one more.
+static func fall_haul(v: Dictionary, owner: String) -> void:
+	var acct = v.accounts.get(owner)
+	if acct == null:
+		return
+	for it in acct.get("haul", []):
+		it.fell = int(it.get("fell", 0)) + 1
+	acct.dive_fell = int(acct.get("dive_fell", 0)) + 1
+
+
+## Clears what you carried (it's in your pack now, or gone).
+static func drop_haul(v: Dictionary, owner: String) -> void:
+	var acct = v.accounts.get(owner)
+	if acct != null:
+		acct.dive = 0
+		acct.haul = []
+		acct.dive_fell = 0
 
 
 ## The fallen leave their pack on the floor: a rescue request anyone can
 ## answer until it expires. Returns the request.
-static func post_rescue(v: Dictionary, owner: String, name: String, map: String, items: Array, bol: int) -> Dictionary:
+static func post_rescue(v: Dictionary, owner: String, name: String, map: String, items: Array, bol: int, haul := []) -> Dictionary:
 	var r := {"id": int(v.get("next_rescue", 1)), "owner": owner, "name": name, "map": map,
-		"items": items.duplicate(), "bol": bol, "expires": int(v.get("time", 0)) + WorldDef.RESCUE_TICKS}
+		"items": items.duplicate(), "bol": bol, "haul": haul.duplicate(true), "expires": int(v.get("time", 0)) + WorldDef.RESCUE_TICKS}
 	v.next_rescue = int(r.id) + 1
 	if not v.has("rescues"):
 		v.rescues = []

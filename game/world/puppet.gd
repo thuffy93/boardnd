@@ -29,6 +29,7 @@ var _base_colors: Array[Color] = []
 var _flash_tween: Tween
 static var _outline: StandardMaterial3D
 static var _blob_tex: Texture2D
+static var _blob_mat: StandardMaterial3D
 
 
 ## path: a .glb under assets/. gear: names of the hand/head/chest meshes to
@@ -97,11 +98,24 @@ func _add_blob_shadow(height: float) -> void:
 		gt.width = 64
 		gt.height = 64
 		_blob_tex = gt
-	var d := Decal.new()
-	d.texture_albedo = _blob_tex
-	d.size = Vector3(height * 0.8, 3.0, height * 0.8)
-	d.position.y = 0.5
-	d.cull_mask = 1  # the ground, never the character itself
+	# A flat disc just above the ground (every place is flat): works on every
+	# renderer, where a Decal needs Forward+/Mobile and costs more.
+	if _blob_mat == null:
+		_blob_mat = StandardMaterial3D.new()
+		_blob_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_blob_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_blob_mat.albedo_texture = _blob_tex
+		_blob_mat.disable_receive_shadows = true
+		_blob_mat.render_priority = -1
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * height * 0.8
+	q.orientation = PlaneMesh.FACE_Y
+	var d := MeshInstance3D.new()
+	d.mesh = q
+	d.material_override = _blob_mat
+	d.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	d.position.y = 0.03
+	d.layers = 1
 	add_child(d)
 
 
