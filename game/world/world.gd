@@ -105,7 +105,7 @@ func _begin(fresh: bool, listen: bool, cls := "fighter", char_name := "") -> voi
 	Game.start_world(fresh, listen, -1, cls, char_name)
 	if fresh:
 		hud.log_line("[b]A new world.[/b]")
-		hud.log_line("Talk to people in town. Press M for your journal.")
+		hud.log_line("Talk to folks in Crumbwick. Press M for your storybook.")
 	else:
 		hud.log_line("[b]Back in the world.[/b]")
 
@@ -516,7 +516,7 @@ func _on_events(evs: Array) -> void:
 				if e.get("from", "lurk") == "lurk":
 					hud.banner("%s stirs!" % z.creatures[e.id].name, UiKit.BAD)
 					if p is Puppet:
-						p.release("Skeletons_Awaken_Floor" if p.anim.has_animation("Skeletons_Awaken_Floor") else "")
+						p.release("Skeletons_Awaken_Floor" if p.can("Skeletons_Awaken_Floor") else "")
 				elif e.get("why", "") == "noticed" and _near_me(e.id):
 					hud.banner("%s spots you!" % z.creatures[e.id].name, UiKit.BAD)
 				_eyes(e.id, 0.7)
@@ -528,7 +528,7 @@ func _on_events(evs: Array) -> void:
 				_eyes(e.id, 0.25)
 			"settle":
 				var p = _site.get(e.id)
-				if e.get("mode", "lurk") == "lurk" and p is Puppet and p.anim.has_animation("Skeletons_Inactive_Floor_Pose"):
+				if e.get("mode", "lurk") == "lurk" and p is Puppet and p.can("Skeletons_Inactive_Floor_Pose"):
 					p.position = Vector3(z.creatures[e.id].pos.x, 0, z.creatures[e.id].pos.y)
 					p.hold("Skeletons_Inactive_Floor_Pose")
 					_eyes(e.id, 0.0)
@@ -639,7 +639,7 @@ func _on_events(evs: Array) -> void:
 				if e.t == "status":
 					_float_text(e.id, e.name, UiKit.BAD)
 				if e.t == "purse" and e.owner == Game.client.name:
-					_float_text(controlled, "%+d Bol" % e.change, Color("f2c14e"))
+					_float_text(controlled, "%+d Crumbs" % e.change, Color("f2c14e"))
 			"rested":
 				refresh = true
 				if e.owner == Game.client.name:
@@ -720,7 +720,7 @@ func _on_events(evs: Array) -> void:
 						n.visible = true
 			"learned":
 				hud.banner("New: %s" % e.title, Color("9fd3ff"))
-				hud.toast("Press M to see it in your journal.")
+				hud.toast("Press M to see it in your storybook.")
 			"step":
 				hud.toast("Journal: %s" % e.text)
 			"incident":
@@ -776,9 +776,9 @@ func _on_events(evs: Array) -> void:
 					refresh = true
 					if int(e.items) > 0 or int(e.bol) > 0:
 						hud.log_line("[color=#f2c14e]Your pack (%d things%s) is still on %s. Go back for it, or a friend can find it for you. It's on the notice board.[/color]"
-							% [int(e.items), ", %d Bol" % int(e.bol) if int(e.bol) > 0 else "", e.name])
+							% [int(e.items), ", %d Crumbs" % int(e.bol) if int(e.bol) > 0 else "", e.name])
 					if int(e.safe) > 0:
-						hud.log_line("Your valuables were taken to the lost-property keeper in town.")
+						hud.log_line("Your shiny things were taken to the Lost & Found in Crumbwick.")
 			"packFound":
 				refresh = true
 				if e.own:
@@ -788,7 +788,7 @@ func _on_events(evs: Array) -> void:
 			"banked":
 				if e.owner == Game.client.name:
 					refresh = true
-					hud.banner("Made it out: %d Bol banked" % int(e.amount), UiKit.LIT)
+					hud.banner("Made it out: %d Crumbs banked" % int(e.amount), UiKit.LIT)
 			"ending":
 				_busy = true
 				hud.show_ending(e.title, e.text, e.outcomes, Game.story)
@@ -804,46 +804,46 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			return "%s grabs [color=#%s]%s%s[/color] (+%d)." % [n.call(e.id), WorldDef.RARITIES[rar].color,
 				"" if rar == 0 else WorldDef.RARITIES[rar].name + " ", e.name, int(e.value)]
 		"bonk":
-			return "[color=#e07a5f]%s gets BONKED by %s![/color]" % [n.call(e.id), n.call(e.by)]
+			return "[color=#e07a5f]BONK! %s got bonked by %s. Nobody is surprised.[/color]" % [n.call(e.id), n.call(e.by)]
 		"spilled":
-			return "%s drops %d Bol of loot." % [n.call(e.id), int(e.value)]
+			return "%s drops %d Crumbs' worth of stuff everywhere." % [n.call(e.id), int(e.value)]
 		"miracle":
-			return "[color=#c77dff]The Pit stirs: %s[/color]" % e.text
+			return "[color=#c77dff]Someone is turning the pages: %s[/color]" % e.text
 		"fell":
 			var who: String = e.owner if e.owner != Game.client.name else "You"
 			if e.to == "abyss":
-				return "[color=#e07a5f]%s fell into the abyss![/color]" % who
-			return "[color=#e07a5f]%s fell to %s![/color]" % [who, WorldDef.MAPS[e.to].name]
+				return "[color=#e07a5f]%s fell right off the bottom of the book![/color]" % who
+			return "[color=#e07a5f]%s fell through the page to %s![/color]" % [who, WorldDef.MAPS[e.to].name]
 		"banked":
-			return "[color=#f2c14e]Made it out: %d Bol banked.[/color]" % int(e.amount) if e.owner == Game.client.name else ""
+			return "[color=#f2c14e]Made it out: %d Crumbs banked.[/color]" % int(e.amount) if e.owner == Game.client.name else ""
 		"status":
 			return "[color=#e07a5f]%s is %s.[/color]" % [n.call(e.id), String(e.name).to_lower()]
 		"downed":
 			return "[color=#e07a5f]%s goes down![/color]" % n.call(e.id)
 		"revived":
-			return "%s is back on their feet." % n.call(e.id)
+			return "%s is back on their feet. Hooray!" % n.call(e.id)
 		"linked":
 			var names: Array = e.chain.filter(func(id): return z.creatures.has(id)).map(func(id): return z.creatures[id].name)
 			return "%s hold hands." % " and ".join(names)
 		"unlinked":
 			return "%s lets go." % n.call(e.id)
 		"hired":
-			return "%s joins the party." % e.name
+			return "%s joins the party. Friendship!" % e.name
 		"dismissed":
 			return "%s leaves the party." % e.name
 		"rested":
-			return "The party rests and recovers." if e.owner == Game.client.name else ""
+			return "Everybody has a little nap. Better!" if e.owner == Game.client.name else ""
 		"aggro":
 			match e.get("why", ""):
 				"called":
 					return ""
 				"hurt", "cornered":
-					return "%s turns to fight!" % n.call(e.id) if e.get("from", "") in ["watch", "run"] else ""
-			return "%s clatters up out of the earth." % n.call(e.id) if e.get("from", "lurk") == "lurk" else "%s spots the party." % n.call(e.id)
+					return "%s is coming for you!" % n.call(e.id) if e.get("from", "") in ["watch", "run"] else ""
+			return "%s wakes up. It is NOT happy about it." % n.call(e.id) if e.get("from", "lurk") == "lurk" else "%s has seen you. Oh no." % n.call(e.id)
 		"callAllies":
-			return "%s calls %d more to the fight!" % [n.call(e.id), e.ids.size()]
+			return "%s yells for %s. They come." % [n.call(e.id), "a friend" if e.ids.size() == 1 else "%d friends" % e.ids.size()]
 		"giveUp":
-			return "%s gives up the chase." % n.call(e.id)
+			return "%s forgets what it was doing." % n.call(e.id)
 		"cleared":
 			return e.how
 		"say":
@@ -864,18 +864,18 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			return "[i]%s[/i]" % e.text
 		"wiped":
 			if WorldDef.MAPS[e.map].has("gen"):
-				return "[color=#e07a5f]Everyone has fallen... You wake in town. Your banked coin is safe.[/color]"
-			return "[color=#e07a5f]Everyone has fallen... You wake in town, and half your coin is gone.[/color]"
+				return "[color=#e07a5f]Everybody got bonked. The narrator sighs and carries you back to Crumbwick. Your banked Crumbs are safe.[/color]"
+			return "[color=#e07a5f]Everybody got bonked. You wake up in Crumbwick, and half your Crumbs fell out of your pockets.[/color]"
 		"lostItem":
 			return "%s hands over %s." % [n.call(e.id), e.name]
 		"learned":
-			return "[color=#9fd3ff]New in your journal: %s.[/color]" % e.title
+			return "[color=#9fd3ff]New in your storybook: %s.[/color]" % e.title
 		"incident":
-			return "[b]%s: %s.[/b]" % [e.title, "done" if e.state == "done" else "failed"]
+			return "[b]%s: %s[/b]" % [e.title, "the end." if e.state == "done" else "a sad ending."]
 		"ending":
 			return "[b]%s.[/b] %s" % [e.title, e.text]
 		"stage":
-			return "[color=#c9a0ff]The world is changing. Trouble left alone grows.[/color]"
+			return "[color=#c9a0ff]The page turns. Troubles left alone get worse. That's just how books work.[/color]"
 		"travel":
 			return "The party heads for %s." % e.name if e.how == "walk" else ""
 	return ""
@@ -907,7 +907,7 @@ func _update_prompt(z: Dictionary, me: Dictionary) -> void:
 			elif t.kind == "down":
 				text = "E  Help %s up" % c.name
 			elif t.kind == "foe":
-				text = "E  %s (keep your distance, or fight)" % c.name
+				text = "E  %s (stay away from it!)" % c.name
 			elif t.kind == "thing":
 				var near := Zone.interactable(z, me)
 				text = ("E  " if near.ok else "") + near.prompt
@@ -918,7 +918,9 @@ func _update_prompt(z: Dictionary, me: Dictionary) -> void:
 	var node = _node_of(it.get("id", "")) if it.get("ok", false) else null
 	_pointer.visible = node != null
 	if node != null:
-		var top := 2.3 if not walkers.has(it.id) else 0.9
+		var top := 2.3
+		if walkers.has(it.id):  # a friend: over their head, or over them lying down
+			top = 0.9 if walkers[it.id].downed else walkers[it.id].tall + 0.95
 		_pointer.global_position = node.global_position + Vector3(0, top + sin(Time.get_ticks_msec() / 200.0) * 0.12, 0)
 		_pointer.rotation.y += 0.05
 
@@ -1099,8 +1101,8 @@ func _vanish(e: Dictionary) -> void:
 	if not is_instance_valid(n):
 		return
 	if n is Puppet and e.kind == "monster":
-		n.hold("Death_C_Pose" if n.anim.has_animation("Death_C_Pose") else "Death_A_Pose",
-			"Death_C_Skeletons" if n.anim.has_animation("Death_C_Skeletons") else "Death_A")
+		n.hold("Death_C_Pose" if n.can("Death_C_Pose") else "Death_A_Pose",
+			"Death_C_Skeletons" if n.can("Death_C_Skeletons") else "Death_A")
 		_eyes(e.id, 0.0)
 	var t := create_tween()
 	if e.kind == "junk":
@@ -1235,7 +1237,7 @@ func _autoplay(delta: float, z: Dictionary, me: Dictionary) -> void:
 	var acct: Dictionary = Game.story.get("accounts", {}).get(Game.client.name, {})
 	if int(acct.get("bol", 0)) >= AUTOPLAY_HAUL and z.map == "town" and not _haul_done:
 		_haul_done = true
-		print("Banked %d Bol in all." % int(acct.get("bol", 0)))
+		print("Banked %d Crumbs in all." % int(acct.get("bol", 0)))
 		print("HAUL BANKED")
 		get_tree().quit()
 		return

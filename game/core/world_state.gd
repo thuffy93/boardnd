@@ -34,7 +34,7 @@ static func create(seed: int, party: Array = []) -> Dictionary:
 	for id in WorldDef.INCIDENTS:
 		var inc: Dictionary = WorldDef.INCIDENTS[id]
 		v.incidents[id] = {"state": "open", "known": inc.get("known", false)}
-	_log(v, "A new world begins.")
+	_log(v, "Once upon a time...")
 	if not party.is_empty():
 		add_account(v, "host", party)
 	return v
@@ -359,7 +359,7 @@ static func _advance(v: Dictionary) -> Array:
 		v.stage = stage
 		for s in range(1, stage + 1):
 			v.flags["stage%d" % s] = true
-		_log(v, "The world is changing.")
+		_log(v, "The page turns.")
 		events.append({"t": "stage", "stage": stage})
 		for id in WorldDef.INCIDENTS:
 			var inc: Dictionary = v.incidents[id]

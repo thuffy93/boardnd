@@ -64,11 +64,11 @@ func _ready() -> void:
 	var help := _shadowed(UiKit.label("WASD/click: walk · walk over junk to grab it · E: hold hands, help up, talk · climb out to bank it · Tab: switch · T: chat", 14, UiKit.MUTED))
 	help.autowrap_mode = TextServer.AUTOWRAP_OFF
 	top.add_child(help)
-	var journal := UiKit.button("Journal", func(): touch_action.emit("journal", true))
+	var journal := UiKit.button("Storybook", func(): touch_action.emit("journal", true))
 	journal.custom_minimum_size = Vector2(90, 36)
 	journal.focus_mode = Control.FOCUS_NONE
 	top.add_child(journal)
-	var story := UiKit.button("Story", func(): _feed_panel.visible = not _feed_panel.visible)
+	var story := UiKit.button("Narrator", func(): _feed_panel.visible = not _feed_panel.visible)
 	story.custom_minimum_size = Vector2(80, 36)
 	story.focus_mode = Control.FOCUS_NONE
 	top.add_child(story)
@@ -228,7 +228,7 @@ func _build_touch_buttons(root: Control) -> void:
 	grid.offset_bottom = -16
 	root.add_child(grid)
 	# Everything else is done on rings: tap something, or press Act.
-	for a in [["switch", "Switch"], ["journal", "Journal"], ["menu", "Menu"], ["act", "Act"]]:
+	for a in [["switch", "Switch"], ["journal", "Storybook"], ["menu", "Menu"], ["act", "Act"]]:
 		var b := Button.new()
 		b.text = a[1]
 		b.custom_minimum_size = Vector2(110, 96 if a[0] == "act" else 72)
@@ -439,8 +439,8 @@ func toggle_journal(v: Dictionary, board := false) -> void:
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 6)
 	scroll.add_child(box)
-	box.add_child(UiKit.label("The notice board" if board else "Journal", 22, UiKit.LIT))
-	box.add_child(UiKit.label("Stage %d. The world moves on as troubles are settled." % int(v.get("stage", 0)), 15, UiKit.MUTED))
+	box.add_child(UiKit.label("The notice board" if board else "Your Storybook", 22, UiKit.LIT))
+	box.add_child(UiKit.label("Chapter %d. The story moves on as troubles are put to bed." % (int(v.get("stage", 0)) + 1), 15, UiKit.MUTED))
 	if board:
 		for b in WorldState.board(v):
 			var col := UiKit.TEXT if b.state == "open" else (Color("7cc47f") if b.state == "done" else UiKit.BAD)
@@ -450,7 +450,7 @@ func toggle_journal(v: Dictionary, board := false) -> void:
 		var mine: Dictionary = v.get("lost", {}).get(Game.client.name if Game.client else "", {})
 		if not mine.is_empty():
 			box.add_child(UiKit.label("The lost-property keeper has %d of your things%s." % [int(mine.items),
-				" and %d Bol" % int(mine.bol) if int(mine.bol) > 0 else ""], 15, UiKit.LIT))
+				" and %d Crumbs" % int(mine.bol) if int(mine.bol) > 0 else ""], 15, UiKit.LIT))
 		box.add_child(UiKit.label("News", 18, UiKit.LIT))
 		var news: Array = v.news.slice(maxi(0, v.news.size() - 8))
 		news.reverse()
@@ -469,11 +469,11 @@ func toggle_journal(v: Dictionary, board := false) -> void:
 				box.add_child(UiKit.label(("  ✓ " if st.done else "  ○ ") + st.text, 15, Color("7cc47f") if st.done else UiKit.TEXT))
 		var unknown: int = v.incidents.values().filter(func(i): return not i.known).size()
 		if unknown > 0:
-			box.add_child(UiKit.label("People in town may know of other troubles.", 14, UiKit.MUTED))
+			box.add_child(UiKit.label("Folks in Crumbwick may know of other troubles.", 14, UiKit.MUTED))
 		var items: Array = []
 		for f in v.flags:
 			if String(f).begins_with("has") and v.flags[f]:
-				items.append({"hasOil": "Lamp oil", "hasLantern": "Old lantern"}.get(f, f))
+				items.append({"hasOil": "Glow Juice", "hasLantern": "Lullaby Box"}.get(f, f))
 		if not items.is_empty():
 			box.add_child(UiKit.label("Carrying: " + ", ".join(items), 15, UiKit.LIT))
 	box.add_child(UiKit.button("Close (M)", func(): _journal.visible = false))
@@ -531,7 +531,7 @@ func refresh_party(z: Dictionary, controlled: String, v: Dictionary = {}) -> voi
 	_purse.text = ""
 	if not v.is_empty() and Game.client:
 		var me: Dictionary = v.accounts.get(Game.client.name, {})
-		_purse.text = "%d Bol banked" % int(me.get("bol", 0))
+		_purse.text = "%d Crumbs banked" % int(me.get("bol", 0))
 		if int(me.get("dive", 0)) > 0:
 			_purse.text = "CARRYING %d\n%s" % [int(me.dive), _purse.text]
 		_purse.add_theme_font_size_override("font_size", 22 if int(me.get("dive", 0)) > 0 else 15)

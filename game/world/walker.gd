@@ -6,6 +6,7 @@ extends CharacterBody3D
 ## only performs it, through a Puppet: swings, flinches, blocking, lying down.
 
 const HEIGHT := 1.25
+const PAPER_SCALE := 1.4  # cutouts stand taller than the 3D models: flat reads smaller
 const DEFAULT_LOOK := {"model": "Barbarian", "gear": ["1H_Axe"]}
 
 var quester_id: String
@@ -17,6 +18,7 @@ var target: Variant = null
 ## Last direction faced, on the ground plane.
 var facing := Vector3(0, 0, -1)
 var puppet: Puppet
+var tall := HEIGHT  # how tall the puppet stands (labels go above it)
 var look: Dictionary
 var _label: Label3D
 var _status: Label3D
@@ -42,10 +44,14 @@ static func make(q: Dictionary) -> Walker:
 	# Each class's look comes from its definition (WorldDef.CLASSES).
 	var cls: Dictionary = WorldDef.CLASSES.get(q.get("class", ""), {})
 	w.look = {"model": cls.look, "gear": cls.gear} if not cls.is_empty() else DEFAULT_LOOK
-	w.puppet = Puppet.make("res://assets/kaykit/characters/%s.glb" % w.look.model, w.look.gear, HEIGHT)
+	if cls.has("paper") and PaperPuppet.enabled():
+		w.puppet = PaperPuppet.paper(cls.paper, cls.get("wear", []), HEIGHT * PAPER_SCALE)
+		w.tall = HEIGHT * PAPER_SCALE
+	else:
+		w.puppet = Puppet.make("res://assets/kaykit/characters/%s.glb" % w.look.model, w.look.gear, HEIGHT)
 	w.add_child(w.puppet)
 
-	# The parry cue: a ring that closes in on you as a blow winds up.
+	# A ring under you (unused since the duel went; kept for cues).
 	w._ring = MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.62
@@ -57,8 +63,8 @@ static func make(q: Dictionary) -> Walker:
 	w._ring.visible = false
 	w.add_child(w._ring)
 
-	w._label = w._make_label(q.name, HEIGHT + 0.35, 34)
-	w._status = w._make_label("", HEIGHT + 0.62, 30)
+	w._label = w._make_label(q.name, w.tall + 0.35, 34)
+	w._status = w._make_label("", w.tall + 0.62, 30)
 	w._status.modulate = Color("f2c14e")
 	return w
 

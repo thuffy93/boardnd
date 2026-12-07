@@ -1,7 +1,8 @@
 class_name WorldDef
-## The placeholder test world, as data, shaped after Homeland's systems
-## (structure only: no Homeland names, text or content). Every name here is
-## a neutral stand-in until the game's own design replaces it.
+## Crumbwick and the Pit, as data: a picture-book world with an unhinged
+## narrator (docs/PIT.md), shaped after Homeland's systems (structure only:
+## no Homeland names, text or content). Ids (maps, flags, items) are the
+## engine's and stay put; only what players read is the storybook.
 ##
 ## - Characters: Life, POW, Power, Speed, Wisdom; a class sets the fixed
 ##   growth per level and the techniques learned along the way.
@@ -33,12 +34,16 @@ const HIRE_COST := 10
 ## A pack left on a dungeon floor waits this long for a rescue (host ticks).
 const RESCUE_TICKS := 30 * 60 * 20
 
-## Critters you play: a look (model and held props) and a walking pace.
-## Placeholders until the pop-up-book cast arrives (docs/PIT.md).
+## Critters you play: a paper cutout (PaperArt.CRITTERS) with what it
+## wears (PaperArt.WEARABLES), a walking pace, and the old 3D look
+## (`look`, `gear`) kept for --kaykit. The art test of docs/PIT.md.
 const CLASSES := {
-	"fighter": {"name": "Fighter", "look": "Knight", "gear": ["1H_Sword", "Round_Shield"], "move": 5.8},
-	"scout": {"name": "Scout", "look": "Rogue_Hooded", "gear": ["Knife", "Knife_Offhand"], "move": 6.6},
-	"mage": {"name": "Mage", "look": "Mage", "gear": ["2H_Staff"], "move": 6.0},
+	"fighter": {"name": "Toastling", "paper": "toaster", "wear": ["party_hat", "spoon"], "move": 5.8,
+		"look": "Knight", "gear": ["1H_Sword", "Round_Shield"]},
+	"scout": {"name": "Cabbage", "paper": "cabbage", "wear": ["sock_cape", "spoon"], "move": 6.6,
+		"look": "Rogue_Hooded", "gear": ["Knife", "Knife_Offhand"]},
+	"mage": {"name": "Teapot", "paper": "teapot", "wear": ["sock_cape", "party_hat"], "move": 6.0,
+		"look": "Mage", "gear": ["2H_Staff"]},
 }
 
 ## Monsters. They don't fight: a touch bonks you (`bonk_anim` plays).
@@ -48,17 +53,17 @@ const CLASSES := {
 ## `call` the radius it calls allies from when it starts hunting; `leash`
 ## how far it chases before giving up and walking home.
 const MONSTERS := {
-	"skeleton": {"name": "Skeleton", "speed": 4.6, "aggro": 7.0, "move": "lurk", "leash": 14.0,
+	"skeleton": {"name": "Too-Big Teddy", "speed": 4.6, "aggro": 7.0, "move": "lurk", "leash": 14.0,
 		"look": "Skeleton_Warrior", "height": 1.4, "bonk_anim": "1H_Melee_Attack_Chop"},
-	"minion": {"name": "Small Skeleton", "speed": 4.0, "aggro": 6.0, "move": "wander", "roam": 4.0, "call": 8.0, "leash": 12.0,
+	"minion": {"name": "Sock Goblin", "speed": 4.0, "aggro": 6.0, "move": "wander", "roam": 4.0, "call": 8.0, "leash": 12.0,
 		"look": "Skeleton_Minion", "height": 1.25, "bonk_anim": "Unarmed_Melee_Attack_Punch_A"},
-	"caller": {"name": "Skeleton Caller", "speed": 4.2, "aggro": 10.0, "move": "watch", "keep": 6.5, "roam": 3.0, "call": 14.0, "leash": 16.0,
+	"caller": {"name": "Shushing Ghost", "speed": 4.2, "aggro": 10.0, "move": "watch", "keep": 6.5, "roam": 3.0, "call": 14.0, "leash": 16.0,
 		"look": "Skeleton_Mage", "height": 1.4, "bonk_anim": "Spellcast_Shoot"},
-	"skulker": {"name": "Skulker", "speed": 6.4, "aggro": 8.0, "move": "run", "roam": 5.0, "leash": 10.0,
+	"skulker": {"name": "Dust Bunny", "speed": 6.4, "aggro": 8.0, "move": "run", "roam": 5.0, "leash": 10.0,
 		"look": "Skeleton_Rogue", "height": 1.3, "bonk_anim": "1H_Melee_Attack_Stab"},
-	"thief": {"name": "Thief", "speed": 5.4, "aggro": 0.0,
+	"thief": {"name": "Bandit Crow", "speed": 5.4, "aggro": 0.0,
 		"look": "Rogue", "gear": ["Knife", "Knife_Offhand"], "height": 1.25, "bonk_anim": "Dualwield_Melee_Attack_Stab"},
-	"gatekeeper": {"name": "Gatekeeper", "speed": 4.2, "aggro": 0.0,
+	"gatekeeper": {"name": "The Lamp that Watches", "speed": 4.2, "aggro": 0.0,
 		"look": "Barbarian", "gear": ["Mug"], "height": 1.3, "bonk_anim": "Unarmed_Melee_Attack_Punch_A"},
 }
 
@@ -81,68 +86,71 @@ const LIFE := 10  # everyone: standing (full) or bonked flat (0)
 const BAG_SIZE := 12
 const SLOTS := ["weapon", "shield", "charm"]
 const ITEMS := {
-	"salve": {"name": "Salve", "kind": "use", "heal": 30, "text": "Restores 30 Life."},
-	"tonic": {"name": "Tonic", "kind": "use", "pow": 12, "text": "Restores 12 POW."},
-	"antidote": {"name": "Antidote", "kind": "use", "cure": ["poison"], "text": "Cures poison."},
-	"herb": {"name": "Clearing Herb", "kind": "use", "cure": ["poison", "blind", "silence", "paralysis", "sleep"], "text": "Cures every status."},
-	"bread": {"name": "Trail Bread", "kind": "use", "pow": 20, "text": "Restores 20 POW. Worth packing for the caves."},
-	"revivestone": {"name": "Revive Stone", "kind": "use", "revive": 0.5, "text": "Gets a fallen ally back up with half their Life."},
-	"club": {"name": "Club", "kind": "weapon", "power": 2, "text": "+2 Power."},
-	"blade": {"name": "Blade", "kind": "weapon", "power": 4, "text": "+4 Power."},
-	"luckyknife": {"name": "Lucky Knife", "kind": "weapon", "power": 1, "exp": 1.5, "text": "+1 Power. Earn half again as much Exp."},
-	"wand": {"name": "Wand", "kind": "weapon", "wisdom": 4, "text": "+4 Wisdom."},
-	"shield": {"name": "Shield", "kind": "shield", "def": 2, "text": "+2 defence."},
-	"buckler": {"name": "Buckler", "kind": "shield", "parry": 2.0, "text": "Doubles your parry window."},
-	"lifestone": {"name": "Life Stone", "kind": "charm", "life": 15, "text": "+15 max Life."},
-	"swiftcharm": {"name": "Swift Charm", "kind": "charm", "speed": 3, "text": "+3 Speed."},
-	"ward": {"name": "Ward", "kind": "charm", "ward": ["poison", "blind"], "text": "You can't be poisoned or blinded."},
-	"silver": {"name": "Silver", "kind": "valuable", "worth": 8, "text": "Worth 8 Bol to a merchant."},
-	"moonstone": {"name": "Moonstone", "kind": "valuable", "worth": 20, "text": "Worth 20 Bol to a merchant."},
+	"salve": {"name": "Plaster", "kind": "use", "heal": 30, "text": "A sticking plaster with a dinosaur on it."},
+	"tonic": {"name": "Juice Box", "kind": "use", "pow": 12, "text": "Apple. The straw is already bent."},
+	"antidote": {"name": "Tummy Syrup", "kind": "use", "cure": ["poison"], "text": "Pink, and it tastes pink."},
+	"herb": {"name": "Mint Leaf", "kind": "use", "cure": ["poison", "blind", "silence", "paralysis", "sleep"], "text": "Smells like the inside of a toothbrush."},
+	"bread": {"name": "Crust Sandwich", "kind": "use", "pow": 20, "text": "Packed for the Pit. The crusts are left on, as a warning."},
+	"revivestone": {"name": "Wake-Up Whistle", "kind": "use", "revive": 0.5, "text": "One toot and nobody stays asleep."},
+	"club": {"name": "Rolling Pin", "kind": "weapon", "power": 2, "text": "For pastry, and emergencies."},
+	"blade": {"name": "Butter Knife", "kind": "weapon", "power": 4, "text": "Very dangerous to butter."},
+	"luckyknife": {"name": "Lucky Fork", "kind": "weapon", "power": 1, "exp": 1.5, "text": "It has never once dropped a pea."},
+	"wand": {"name": "Glitter Wand", "kind": "weapon", "wisdom": 4, "text": "Sheds glitter. Forever. Everywhere."},
+	"shield": {"name": "Pot Lid", "kind": "shield", "def": 2, "text": "Goes CLANG."},
+	"buckler": {"name": "Saucer", "kind": "shield", "parry": 2.0, "text": "From the good tea set. Don't tell anyone."},
+	"lifestone": {"name": "Hot Water Bottle", "kind": "charm", "life": 15, "text": "Still warm. Nobody knows how."},
+	"swiftcharm": {"name": "Fast Laces", "kind": "charm", "speed": 3, "text": "Stripy laces. Your feet feel quicker just looking at them."},
+	"ward": {"name": "Lucky Sock", "kind": "charm", "ward": ["poison", "blind"], "text": "It has no partner. It has made peace with this."},
+	"silver": {"name": "Shiny Button", "kind": "valuable", "worth": 8, "text": "Worth 8 Crumbs to Auntie Teapot."},
+	"moonstone": {"name": "Big Marble", "kind": "valuable", "worth": 20, "text": "Worth 20 Crumbs to Auntie Teapot. There's a tiny galaxy inside."},
 }
 
 ## Incidents. `fail_stage`: fails if the world reaches that stage first.
 const INCIDENTS := {
 	"altar": {
-		"title": "The Unlit Altar", "kind": "main", "known": true,
-		"summary": "The altar at the end of the north road has gone dark.",
+		"title": "The Great Night-Light", "kind": "main", "known": true,
+		"summary": "The Great Night-Light on the hill has gone out, and the bedtime things are getting ideas.",
 		"steps": [
-			{"text": "Find lamp oil.", "when": "hasOil"},
-			{"text": "Light the altar at the end of the north road.", "when": "altarLit"},
+			{"text": "Find some Glow Juice.", "when": "hasOil"},
+			{"text": "Fill the Great Night-Light at the end of the Bedtime Road.", "when": "altarLit"},
 		],
-		"board": {"open": "The north road is dark past the thicket.", "done": "The altar burns; its lamp in town is lit.",
-			"failed": "The altar stayed dark."},
+		"board": {"open": "Past the yarn tangle, the Bedtime Road is pitch dark.",
+			"done": "The Great Night-Light glows. The little one in Crumbwick glows too.",
+			"failed": "The Night-Light stayed dark. Everyone sleeps with the big light on now."},
 	},
 	"mill": {
-		"title": "The Stopped Mill", "kind": "other", "fail_stage": 2,
-		"summary": "The farm's waterwheel has stopped.",
+		"title": "The Bubble Mill", "kind": "other", "fail_stage": 2,
+		"summary": "The Bubble Mill has stopped. No bubbles anywhere. Bath time is ruined.",
 		"steps": [
-			{"text": "Find what stopped the wheel.", "when": "weirSeen"},
-			{"text": "Clear the logjam on the stream.", "when": "jamCleared"},
-			{"text": "Tell the miller.", "when": "millDone"},
+			{"text": "Find out what stopped the bubbles.", "when": "weirSeen"},
+			{"text": "Shoo the rubber ducks out of the stream.", "when": "jamCleared"},
+			{"text": "Tell the Bubble Miller.", "when": "millDone"},
 		],
 		"fail_ops": [{"set": "millFailed"}],
-		"board": {"open": "No flour from the farm.", "done": "The mill turns again.", "failed": "The miller gave up and left."},
+		"board": {"open": "No bubbles from the mill.", "done": "The Bubble Mill burbles again.",
+			"failed": "The Bubble Miller packed up and moved into a puddle."},
 	},
 	"graves": {
-		"title": "Restless Graves", "kind": "other", "fail_stage": 3,
-		"summary": "The dead are walking in the hills.",
+		"title": "The Toybox Hills", "kind": "other", "fail_stage": 3,
+		"summary": "Forgotten toys are wandering the hills. Some of them are very big.",
 		"steps": [
-			{"text": "Find out why the dead are restless.", "when": "stoneRead"},
-			{"text": "Recover the stolen lantern.", "when": "hasLantern"},
-			{"text": "Return it to the tomb door.", "when": "gravesDone"},
+			{"text": "Find out why the old toys won't sleep.", "when": "stoneRead"},
+			{"text": "Get the Lullaby Box back.", "when": "hasLantern"},
+			{"text": "Put it back on its shelf by the big toy chest.", "when": "gravesDone"},
 		],
-		"board": {"open": "Rattling in the hills.", "done": "The hills are quiet.", "failed": "The dead walk the roads."},
+		"board": {"open": "Squeaking in the hills.", "done": "The old toys are fast asleep.",
+			"failed": "The old toys wander the roads now. Some of them hug too hard."},
 	},
-	# A job-board request (the hybrid prototype): someone lost on a floor.
+	# A job-board request: someone lost on a floor of the Pit.
 	"farmhand": {
-		"title": "Lost in the Hollow Cave", "kind": "request", "known": true,
-		"summary": "The farmhand went into the cave under the hills and hasn't come back.",
+		"title": "Little Boot Is Lost", "kind": "request", "known": true,
+		"summary": "Little Boot went down the Pit and hasn't come back up.",
 		"steps": [
-			{"text": "Find the farmhand on the third floor of the Hollow Cave.", "when": "farmhandFound"},
-			{"text": "Tell the elder the farmhand is safe.", "when": "farmhandHome"},
+			{"text": "Find Little Boot on the third floor of the Pit.", "when": "farmhandFound"},
+			{"text": "Tell Grandpa Bulb that Little Boot is safe.", "when": "farmhandHome"},
 		],
-		"board": {"open": "WANTED: someone to find the farmhand, lost in the Hollow Cave (3F).",
-			"done": "The farmhand is home safe.", "failed": "Nobody went after the farmhand."},
+		"board": {"open": "WANTED: someone brave to find Little Boot, lost in the Pit (3F).",
+			"done": "Little Boot is home and tucked in.", "failed": "Nobody went after Little Boot."},
 	},
 }
 
@@ -153,42 +161,42 @@ const INCIDENTS := {
 ## visit (Homeland's weighted spawn events).
 const MAPS := {
 	"town": {
-		"name": "Town", "palette": "town", "bounds": [-20, -20, 40, 40], "arrive": [0, 3], "home": true,
+		"name": "Crumbwick", "palette": "town", "bounds": [-20, -20, 40, 40], "arrive": [0, 3], "home": true,
 		"paths": [[0, 0, 0, -20], [0, 0, 20, 0], [0, 0, -20, 0], [0, 0, 0, 20]], "clearing": [0, 0, 9.5],
 		"scenes": [{"on": "enter", "scene": "welcome", "once": "welcomed"}],
 		"exits": [
-			{"id": "north", "to": "road", "pos": [0, -19.5], "arrive": [0, 3.5], "label": "North Road"},
-			{"id": "east", "to": "marsh", "pos": [19.5, 0], "arrive": [-18, 0], "label": "Marsh"},
-			{"id": "west", "to": "hills", "pos": [-19.5, 0], "arrive": [12, 0], "label": "Grave Hills"},
-			{"id": "south", "to": "farm", "pos": [0, 19.5], "arrive": [0, -10], "label": "Mill Farm"},
+			{"id": "north", "to": "road", "pos": [0, -19.5], "arrive": [0, 3.5], "label": "Bedtime Road"},
+			{"id": "east", "to": "marsh", "pos": [19.5, 0], "arrive": [-18, 0], "label": "Bedtime Marsh"},
+			{"id": "west", "to": "hills", "pos": [-19.5, 0], "arrive": [12, 0], "label": "Toybox Hills"},
+			{"id": "south", "to": "farm", "pos": [0, 19.5], "arrive": [0, -10], "label": "Bubble Mill"},
 			{"id": "pit", "to": "cave1", "pos": [11, 11], "label": "The Pit", "stairs": true},
 		],
 		"things": [
-			{"id": "elder", "kind": "npc", "name": "Elder", "pos": [-4.5, -2.5], "look": "Mage", "gear": ["2H_Staff"], "talk": "elder"},
-			{"id": "villager", "kind": "npc", "name": "Villager", "pos": [5.0, 3.5], "look": "Rogue_Hooded", "gear": [], "talk": "villager"},
-			{"id": "hiring", "kind": "npc", "name": "Hiring Hall", "pos": [6.5, -3.5], "look": "Barbarian", "gear": [], "talk": "hiring"},
-			{"id": "keeper", "kind": "npc", "name": "Lost Property", "pos": [-4.0, 8.0], "look": "Barbarian", "gear": [], "talk": "keeper"},
-			{"id": "healer", "kind": "use", "name": "Healer", "pos": [-7.0, -2.8], "action": "rest", "prompt": "Rest at the healer (restores Life and POW)"},
+			{"id": "elder", "kind": "npc", "name": "Grandpa Bulb", "pos": [-4.5, -2.5], "look": "Mage", "gear": ["2H_Staff"], "talk": "elder"},
+			{"id": "villager", "kind": "npc", "name": "Mrs. Cabbage", "pos": [5.0, 3.5], "look": "Rogue_Hooded", "gear": [], "talk": "villager"},
+			{"id": "hiring", "kind": "npc", "name": "Friend Hall", "pos": [6.5, -3.5], "look": "Barbarian", "gear": [], "talk": "hiring"},
+			{"id": "keeper", "kind": "npc", "name": "Lost & Found", "pos": [-4.0, 8.0], "look": "Barbarian", "gear": [], "talk": "keeper"},
+			{"id": "healer", "kind": "use", "name": "Nap Mat", "pos": [-7.0, -2.8], "action": "rest", "prompt": "Have a little nap (back on your feet)"},
 			{"id": "board", "kind": "use", "name": "Notice board", "pos": [3.0, -6.0], "action": "board", "prompt": "Read the notice board"},
-			{"id": "lamp", "kind": "use", "name": "Town lamp", "pos": [-2.5, 4.5], "reach": 2.2, "action": "warp",
-				"to": "altar", "arrive": [0, 2.5], "needs": {"flag": "altarLit"}, "prompt": "Travel by lamp to the altar",
-				"refuse": "The lamp is cold. It lights when the altar does."},
+			{"id": "lamp", "kind": "use", "name": "Little Night-Light", "pos": [-2.5, 4.5], "reach": 2.2, "action": "warp",
+				"to": "altar", "arrive": [0, 2.5], "needs": {"flag": "altarLit"}, "prompt": "Hop by night-light to the hill",
+				"refuse": "The little night-light is dark. It glows when the Great one does."},
 		],
 	},
 	"road": {
-		"name": "North Road", "palette": "road", "bounds": [-14, -104, 28, 114], "arrive": [0, 4],
+		"name": "Bedtime Road", "palette": "road", "bounds": [-14, -104, 28, 114], "arrive": [0, 4],
 		"paths": [[0, 10, 0, -104]], "dark_from": -45.0, "lit_by": "altarLit", "lanterns": [6, -100, 10],
 		"exits": [
-			{"id": "south", "to": "town", "pos": [0, 9.5], "arrive": [0, -14], "label": "Town"},
-			{"id": "north", "to": "altar", "pos": [0, -103.5], "arrive": [0, 10], "label": "Altar Hill"},
+			{"id": "south", "to": "town", "pos": [0, 9.5], "arrive": [0, -14], "label": "Crumbwick"},
+			{"id": "north", "to": "altar", "pos": [0, -103.5], "arrive": [0, 10], "label": "Night-Light Hill"},
 		],
 		"things": [
-			{"id": "thicket", "kind": "obstacle", "name": "Thicket", "pos": [0, -38], "hp": 30, "width": 9.0, "block": true,
-				"if": {"not": "thicketCut"}, "sets": "thicketCut", "prompt": "Cut through the thicket",
-				"hack_text": "cuts the last of the thicket away."},
-			{"id": "pack", "kind": "use", "name": "Dropped pack", "pos": [-9, -52], "action": "loot", "items": ["club", "silver"],
-				"if": {"not": "packLooted"}, "once": "packLooted", "prompt": "Search the dropped pack"},
-			{"id": "gatekeeper", "kind": "npc", "name": "Gatekeeper", "pos": [0, -64], "look": "Barbarian", "gear": ["Mug"],
+			{"id": "thicket", "kind": "obstacle", "name": "Yarn Tangle", "pos": [0, -38], "hp": 30, "width": 9.0, "block": true,
+				"if": {"not": "thicketCut"}, "sets": "thicketCut", "prompt": "Unpick the yarn",
+				"hack_text": "pulls the last loop free. The road is open!"},
+			{"id": "pack", "kind": "use", "name": "Dropped lunchbox", "pos": [-9, -52], "action": "loot", "items": ["club", "silver"],
+				"if": {"not": "packLooted"}, "once": "packLooted", "prompt": "Open the lunchbox"},
+			{"id": "gatekeeper", "kind": "npc", "name": "The Lamp that Watches", "pos": [0, -64], "look": "Barbarian", "gear": ["Mug"],
 				"talk": "gatekeeper", "block": 8.0, "aside_if": "gateOpen", "aside_pos": [3.2, -63.4], "reach": 3.9},
 			{"id": "roadbones", "kind": "monster", "type": "minion", "pos": [1.5, -6], "if": {"flag": "stage1", "not": "gravesDone"}},
 		],
@@ -198,49 +206,49 @@ const MAPS := {
 		],
 	},
 	"altar": {
-		"name": "Altar Hill", "palette": "altar", "bounds": [-16, -16, 32, 32], "arrive": [0, 10],
+		"name": "Night-Light Hill", "palette": "altar", "bounds": [-16, -16, 32, 32], "arrive": [0, 10],
 		"paths": [[0, 16, 0, -2]], "clearing": [0, -3, 5.0],
-		"exits": [{"id": "south", "to": "road", "pos": [0, 15.5], "arrive": [0, -98], "label": "North Road"}],
+		"exits": [{"id": "south", "to": "road", "pos": [0, 15.5], "arrive": [0, -98], "label": "Bedtime Road"}],
 		"things": [
-			{"id": "altarstone", "kind": "use", "name": "The altar", "pos": [0, -4], "action": "use", "ticks": 60, "reach": 2.6, "scene": "altar_lit",
+			{"id": "altarstone", "kind": "use", "name": "The Great Night-Light", "pos": [0, -4], "action": "use", "ticks": 60, "reach": 2.6, "scene": "altar_lit",
 				"ops": [{"clear": "hasOil"}, {"set": "altarLit"}],
-				"needs": {"flag": "hasOil"}, "if": {"not": "altarLit"}, "prompt": "Light the altar",
-				"refuse": "The altar's bowl is dry. It needs lamp oil."},
-			{"id": "altarwarp", "kind": "use", "name": "The altar", "pos": [0, -4], "reach": 2.6, "action": "warp", "to": "town",
-				"arrive": [0, 2.5], "if": {"flag": "altarLit"}, "prompt": "Travel by lamp to town"},
+				"needs": {"flag": "hasOil"}, "if": {"not": "altarLit"}, "prompt": "Fill the Great Night-Light",
+				"refuse": "The Night-Light is bone dry. It needs Glow Juice."},
+			{"id": "altarwarp", "kind": "use", "name": "The Great Night-Light", "pos": [0, -4], "reach": 2.6, "action": "warp", "to": "town",
+				"arrive": [0, 2.5], "if": {"flag": "altarLit"}, "prompt": "Hop by night-light to Crumbwick"},
 		],
 	},
 	"farm": {
-		"name": "Mill Farm", "palette": "farm", "bounds": [-24, -16, 48, 40], "arrive": [0, -10],
+		"name": "Bubble Mill", "palette": "farm", "bounds": [-24, -16, 48, 40], "arrive": [0, -10],
 		"paths": [[0, -16, 0, 5], [0, 5, 8, 8]], "brook": 11.0,
-		"exits": [{"id": "north", "to": "town", "pos": [0, -15.5], "arrive": [0, 14], "label": "Town"}],
+		"exits": [{"id": "north", "to": "town", "pos": [0, -15.5], "arrive": [0, 14], "label": "Crumbwick"}],
 		"things": [
-			{"id": "miller", "kind": "npc", "name": "Miller", "pos": [4.5, 6.0], "look": "Barbarian", "gear": ["Mug"],
+			{"id": "miller", "kind": "npc", "name": "The Bubble Miller", "pos": [4.5, 6.0], "look": "Barbarian", "gear": ["Mug"],
 				"talk": "miller", "if": {"not": "millFailed"}},
-			{"id": "logjam", "kind": "obstacle", "name": "Logjam", "pos": [-15, 10.5], "hp": 45, "width": 4.0,
+			{"id": "logjam", "kind": "obstacle", "name": "Duck Jam", "pos": [-15, 10.5], "hp": 45, "width": 4.0,
 				"if": {"not": "jamCleared"}, "sets": "jamCleared", "seen": "weirSeen",
-				"prompt": "Break up the logjam", "hack_text": "splits the last log. The stream runs free!"},
+				"prompt": "Shoo the rubber ducks", "hack_text": "shoos the last duck away. The bubbles flow again!"},
 		],
 		"spawns": [
 			{"at": [14, -6], "table": [["minions", 1], ["", 3]]},
 		],
 	},
 	"hills": {
-		"name": "Grave Hills", "palette": "hills", "bounds": [-28, -18, 46, 36], "arrive": [12, 0], "seen": "hillsSeen",
+		"name": "Toybox Hills", "palette": "hills", "bounds": [-28, -18, 46, 36], "arrive": [12, 0], "seen": "hillsSeen",
 		"paths": [[18, 0, -6, -2], [-6, -2, -13, -4]],
 		"scenes": [{"on": "enter", "scene": "hills_first", "once": "hillsScene", "if": {"not": "gravesDone"}}],
-		"exits": [{"id": "east", "to": "town", "pos": [17.5, 0], "arrive": [-14, 0], "label": "Town"}],
+		"exits": [{"id": "east", "to": "town", "pos": [17.5, 0], "arrive": [-14, 0], "label": "Crumbwick"}],
 		"things": [
-			{"id": "stone", "kind": "use", "name": "Gravestone", "pos": [-4, -8], "action": "read", "prompt": "Read the gravestone",
-				"text": "\"While the lantern burns at the door, the dead sleep.\" The hook by the tomb door is empty.",
+			{"id": "stone", "kind": "use", "name": "Big toy block", "pos": [-4, -8], "action": "read", "prompt": "Read the toy block",
+				"text": "Carved on the block: \"While the Lullaby Box plays, the old toys sleep.\" The shelf by the big toy chest is empty.",
 				"ops": [{"set": "stoneRead"}, {"learn": "graves"}]},
-			{"id": "tomb", "kind": "use", "name": "Tomb door", "pos": [-13, -4], "action": "use", "reach": 2.8,
-				"needs": {"flag": "hasLantern"}, "if": {"not": "gravesDone"}, "prompt": "Hang the lantern back on its hook",
-				"refuse": "An empty hook by the door.",
-				"text": "The lantern lights with a cold flame. Across the hills, the dead lie down.",
+			{"id": "tomb", "kind": "use", "name": "Big toy chest", "pos": [-13, -4], "action": "use", "reach": 2.8,
+				"needs": {"flag": "hasLantern"}, "if": {"not": "gravesDone"}, "prompt": "Put the Lullaby Box back on its shelf",
+				"refuse": "An empty shelf by the toy chest. It looks lonely.",
+				"text": "The Lullaby Box tinkles. All over the hills, the old toys yawn and lie down.",
 				"ops": [{"clear": "hasLantern"}, {"set": "gravesDone"}]},
-			{"id": "cairn", "kind": "use", "name": "Cairn", "pos": [-20, -10], "action": "loot", "items": ["moonstone", "buckler"],
-				"if": {"not": "cairnLooted"}, "once": "cairnLooted", "prompt": "Search the cairn"},
+			{"id": "cairn", "kind": "use", "name": "Lost-sock pile", "pos": [-20, -10], "action": "loot", "items": ["moonstone", "buckler"],
+				"if": {"not": "cairnLooted"}, "once": "cairnLooted", "prompt": "Dig through the lost socks"},
 			{"id": "bones1", "kind": "monster", "type": "skeleton", "pos": [-5, 2], "if": {"not": "gravesDone"}},
 			{"id": "bones2", "kind": "monster", "type": "minion", "pos": [-15, 7], "if": {"flag": "stage1", "not": "gravesDone"}},
 		],
@@ -249,14 +257,14 @@ const MAPS := {
 		],
 	},
 	"marsh": {
-		"name": "Marsh", "palette": "marsh", "bounds": [-24, -20, 48, 40], "arrive": [-18, 0],
+		"name": "Bedtime Marsh", "palette": "marsh", "bounds": [-24, -20, 48, 40], "arrive": [-18, 0],
 		"paths": [[-24, 0, -6, 2], [-6, 2, -8, 8], [-6, 2, 10, -7]],
-		"exits": [{"id": "west", "to": "town", "pos": [-23.5, 0], "arrive": [14, 0], "label": "Town"}],
+		"exits": [{"id": "west", "to": "town", "pos": [-23.5, 0], "arrive": [14, 0], "label": "Crumbwick"}],
 		"things": [
-			{"id": "merchant", "kind": "npc", "name": "Merchant", "pos": [-8, 8], "look": "Mage", "gear": ["Spellbook"], "talk": "merchant"},
-			{"id": "stump", "kind": "use", "name": "Hollow stump", "pos": [6, 10], "action": "loot", "items": ["ward"],
-				"if": {"not": "stumpLooted"}, "once": "stumpLooted", "prompt": "Reach into the hollow stump"},
-			{"id": "thief", "kind": "npc", "name": "Thief", "pos": [10, -7.5], "look": "Rogue", "gear": ["Knife", "Knife_Offhand"],
+			{"id": "merchant", "kind": "npc", "name": "Auntie Teapot", "pos": [-8, 8], "look": "Mage", "gear": ["Spellbook"], "talk": "merchant"},
+			{"id": "stump", "kind": "use", "name": "Old slipper", "pos": [6, 10], "action": "loot", "items": ["ward"],
+				"if": {"not": "stumpLooted"}, "once": "stumpLooted", "prompt": "Reach into the old slipper"},
+			{"id": "thief", "kind": "npc", "name": "Bandit Crow", "pos": [10, -7.5], "look": "Rogue", "gear": ["Knife", "Knife_Offhand"],
 				"talk": "thief", "if": {"not": ["thiefBeaten", "thiefDone"]}, "reach": 3.0},
 		],
 		"spawns": [
@@ -291,7 +299,7 @@ const MAPS := {
 			"junk": {"count": 11, "mult": 2.5, "luck": 2},
 			"spawn": [["caller_pack", 3], ["skulkers", 2], ["bones", 1], ["", 1]], "house": [["crowd", 1]], "guard": [["bones", 1]],
 			"cache": {"count": 3, "table": [["salve", 2], ["bread", 2], ["herb", 1], ["moonstone", 2], ["lifestone", 1]]},
-			"goal": [{"id": "farmhand", "kind": "npc", "name": "Farmhand", "look": "Rogue_Hooded", "gear": [], "talk": "farmhand",
+			"goal": [{"id": "farmhand", "kind": "npc", "name": "Little Boot", "look": "Rogue_Hooded", "gear": [], "talk": "farmhand",
 				"if": {"not": "farmhandFound"}}],
 			"clock": {"warn": 180, "every": 40}}},
 }
@@ -363,7 +371,7 @@ const CHAOS_RESCUE := 10  # someone brought a friend's pack home
 const MIRACLES := {
 	"bait": {"name": "Golden Bait", "cost": 10, "aim": "spot", "text": "Something shiny appears...",
 		"detail": "Drop a juicy golden idol. Greed does the rest."},
-	"wake": {"name": "Wake the Dead", "cost": 15, "aim": "spot", "text": "The floor rattles. Something is coming.",
+	"wake": {"name": "Wake the Toys", "cost": 15, "aim": "spot", "text": "Something squeaks. Something BIG is coming.",
 		"detail": "A pack rises where you point, already hunting."},
 	"mark": {"name": "Marked", "cost": 20, "aim": "player", "text": "%s has been MARKED. Everything wants them.",
 		"detail": "Every monster on the floor hunts one player."},
@@ -387,100 +395,96 @@ const CRACK_TICKS := 60  # how long a wave shows its cracks before it drops
 const TALKS := {
 	"elder": [
 		{"if": {"flag": "farmhandFound", "not": "farmhandHome"}, "once": "farmhandHome",
-			"line": "\"The farmhand is safe? Thank you. Take this for your trouble.\"", "ops": [{"bol": 15}, {"give": "revivestone"}]},
+			"line": "\"Little Boot is safe? Oh, thank goodness. Here, for your trouble.\"", "ops": [{"bol": 15}, {"give": "revivestone"}]},
 		{"if": {"flag": "altarLit", "not": "elderThanks"}, "once": "elderThanks",
-			"line": "\"The altar is lit. You can travel there by the lamp here in town now.\"", "ops": [{"bol": 10}]},
-		{"once": "elderIntro", "line": "\"The altar at the end of the north road has gone dark. Take it lamp oil.\"",
+			"line": "\"It's glowing! You can hop there by the little night-light here in town now.\"", "ops": [{"bol": 10}]},
+		{"once": "elderIntro", "line": "\"The Great Night-Light at the end of the Bedtime Road has gone out. Take it some Glow Juice.\"",
 			"ops": [{"learn": "altar"}]},
-		{"if": {"not": "hasOil"}, "line": "\"The gatekeeper on the road has oil. So does the merchant in the marsh, and the miller, when his wheel turns.\""},
-		{"line": "\"The notice board has the news.\""},
+		{"if": {"not": "hasOil"}, "line": "\"The Lamp on the road has Glow Juice. So does Auntie Teapot in the marsh, and the Bubble Miller, when the bubbles flow.\""},
+		{"line": "\"The notice board has the news. I'd read it myself, but I'm a lightbulb.\""},
 	],
 	"villager": [
 		{"once": "villagerMill", "if": {"not": ["millDone", "millFailed"]},
-			"line": "\"The mill on the farm stopped. South of here.\"", "ops": [{"learn": "mill"}]},
+			"line": "\"The Bubble Mill stopped. South of here. My bath is just water now. WATER.\"", "ops": [{"learn": "mill"}]},
 		{"once": "villagerGraves", "if": {"not": "gravesDone"},
-			"line": "\"Something rattles in the hills to the west.\"", "ops": [{"learn": "graves"}]},
+			"line": "\"Something squeaks in the hills to the west. Something big.\"", "ops": [{"learn": "graves"}]},
 		{"once": "villagerFarmhand", "if": {"not": "farmhandFound"},
-			"line": "\"The farmhand went into the Hollow Cave, past the graves, and hasn't come back up.\"", "ops": [{"learn": "farmhand"}]},
-		{"if": {"flag": "stage1", "not": "gravesDone"}, "line": "\"There's a skeleton on the north road now!\""},
-		{"line": "\"Busy day.\""},
+			"line": "\"Little Boot went down the Pit and hasn't come back up.\"", "ops": [{"learn": "farmhand"}]},
+		{"if": {"flag": "stage1", "not": "gravesDone"}, "line": "\"There's a sock on the Bedtime Road and it LOOKED at me.\""},
+		{"line": "\"Lovely day. Suspiciously lovely.\""},
 	],
 	"hiring": [
-		{"greeting": "\"Need a hand out there? Ten Bol and they're yours.\"",
+		{"greeting": "\"Need a friend out there? Ten Crumbs and they're yours. Friendship is a business.\"",
 			"choices": [
-				{"id": "fighter", "text": "Hire a fighter (10 Bol)", "needs": {"bol": 10},
-					"win": "A fighter shoulders a shield and falls in behind you.", "win_ops": [{"bol": -10}, {"hire": "fighter"}],
-					"lose": "\"Ten Bol.\""},
-				{"id": "scout", "text": "Hire a scout (10 Bol)", "needs": {"bol": 10},
-					"win": "A scout nods and checks their knives.", "win_ops": [{"bol": -10}, {"hire": "scout"}],
-					"lose": "\"Ten Bol.\""},
-				{"id": "mage", "text": "Hire a mage (10 Bol)", "needs": {"bol": 10},
-					"win": "A mage joins you.", "win_ops": [{"bol": -10}, {"hire": "mage"}],
-					"lose": "\"Ten Bol.\""},
+				{"id": "fighter", "text": "Hire a Toastling (10 Crumbs)", "needs": {"bol": 10},
+					"win": "A Toastling pops up and falls in behind you.", "win_ops": [{"bol": -10}, {"hire": "fighter"}],
+					"lose": "\"Ten Crumbs. I don't make the rules. I do make the rules.\""},
+				{"id": "scout", "text": "Hire a Cabbage (10 Crumbs)", "needs": {"bol": 10},
+					"win": "A Cabbage nods, leafily.", "win_ops": [{"bol": -10}, {"hire": "scout"}],
+					"lose": "\"Ten Crumbs.\""},
+				{"id": "mage", "text": "Hire a Teapot (10 Crumbs)", "needs": {"bol": 10},
+					"win": "A Teapot joins you, steaming gently.", "win_ops": [{"bol": -10}, {"hire": "mage"}],
+					"lose": "\"Ten Crumbs.\""},
 			]},
 	],
 	"gatekeeper": [
-		{"if": {"flag": "gateOpen"}, "line": "\"Go on through.\""},
-		{"greeting": "The gatekeeper blocks the bridge. \"Toll's fifteen Bol.\"",
+		{"if": {"flag": "gateOpen"}, "line": "\"Go on through. I'm watching. I'm always watching.\""},
+		{"greeting": "The Lamp blocks the bridge and stares at you with its one big eye. \"Toll's fifteen Crumbs.\"",
 			"choices": [
-				{"id": "pay", "text": "Pay the toll (15 Bol)", "needs": {"bol": 15},
-					"win": "He steps aside and hands you a flask of oil. \"Oil's thrown in.\"",
+				{"id": "pay", "text": "Pay the toll (15 Crumbs)", "needs": {"bol": 15},
+					"win": "It shuffles aside and hands you a jar of Glow Juice. \"Juice is thrown in.\"",
 					"win_ops": [{"bol": -15}, {"set": "gateOpen"}, {"set": "hasOil"}],
-					"lose": "\"Fifteen.\""},
-				{"id": "flour", "text": "\"The mill's turning again. Flour's coming.\"", "needs": {"flag": "millDone"},
-					"win": "\"About time!\" He steps aside and gives you oil.", "win_ops": [{"set": "gateOpen"}, {"set": "hasOil"}],
-					"lose": "\"The mill's stopped. Everyone knows that.\""},
-				{"id": "fight", "text": "Force your way past",
-					"win": "He puts down his mug.", "win_ops": [{"fight": "gatekeeper"}]},
+					"lose": "\"Fifteen.\" It blinks. Slowly."},
+				{"id": "flour", "text": "\"The Bubble Mill's going again.\"", "needs": {"flag": "millDone"},
+					"win": "\"Bubbles! At LAST!\" It shuffles aside and gives you Glow Juice.", "win_ops": [{"set": "gateOpen"}, {"set": "hasOil"}],
+					"lose": "\"The mill's stopped. Everyone knows that. I watched it stop.\""},
 			]},
 	],
 	"keeper": [
-		{"greeting": "\"Things turn up here. Packs from the caves, mostly.\"",
+		{"greeting": "\"Things turn up here. Packs from the Pit, mostly. One sock. Always one sock.\"",
 			"choices": [
 				{"id": "reclaim", "text": "Collect anything of mine",
-					"win": "The keeper checks the shelves.", "win_ops": [{"reclaim": true}]},
+					"win": "The Lost & Found checks the shelves.", "win_ops": [{"reclaim": true}]},
 			]},
 	],
 	"farmhand": [
-		{"line": "\"You came down for me? I'll find my own way up now. Tell the elder I'm all right.\"",
+		{"line": "\"You came all the way down for me? I'll find my own way up now. Tell Grandpa Bulb I'm all right!\"",
 			"ops": [{"set": "farmhandFound"}, {"give": "bread"}]},
 	],
 	"miller": [
-		{"if": {"flag": "millDone"}, "line": "\"Listen to that wheel.\""},
+		{"if": {"flag": "millDone"}, "line": "\"Listen to those bubbles. Pop. Pop. Pop.\""},
 		{"if": {"flag": "jamCleared"}, "once": "millerThanks",
-			"line": "\"The wheel's turning! Take some oil from the press, and this.\"",
+			"line": "\"The bubbles are back! Take some Glow Juice from the vat, and this.\"",
 			"ops": [{"set": "millDone"}, {"set": "hasOil"}, {"bol": 8}]},
-		{"line": "\"Something has dammed the stream to the west. I can't shift it alone.\"", "ops": [{"learn": "mill"}]},
+		{"line": "\"Rubber ducks have jammed the stream to the west. Dozens of them. They won't move for me.\"", "ops": [{"learn": "mill"}]},
 	],
 	"merchant": [
-		{"greeting": "\"Buying or selling?\"",
+		{"greeting": "\"Buying or selling, dearie?\"",
 			"choices": [
-				{"id": "oil", "text": "Buy lamp oil (12 Bol)", "needs": {"bol": 12, "not": "hasOil"},
-					"win": "\"Here.\"", "win_ops": [{"bol": -12}, {"set": "hasOil"}], "lose": "\"Twelve Bol.\""},
-				{"id": "salve", "text": "Buy a salve (5 Bol)", "needs": {"bol": 5},
-					"win": "\"Here.\"", "win_ops": [{"bol": -5}, {"give": "salve"}], "lose": "\"Five Bol.\""},
-				{"id": "bread", "text": "Buy trail bread (4 Bol)", "needs": {"bol": 4},
-					"win": "\"Here.\"", "win_ops": [{"bol": -4}, {"give": "bread"}], "lose": "\"Four Bol.\""},
-				{"id": "antidote", "text": "Buy an antidote (4 Bol)", "needs": {"bol": 4},
-					"win": "\"Here.\"", "win_ops": [{"bol": -4}, {"give": "antidote"}], "lose": "\"Four Bol.\""},
-				{"id": "sell", "text": "Sell your valuables",
-					"win": "The merchant counts out coins.", "win_ops": [{"sell": "valuables"}]},
-				{"id": "gossip", "text": "Ask for news",
-					"win": "\"A thief to the east has a lantern from the grave hills.\"",
+				{"id": "oil", "text": "Buy Glow Juice (12 Crumbs)", "needs": {"bol": 12, "not": "hasOil"},
+					"win": "\"There you go. Don't drink it.\"", "win_ops": [{"bol": -12}, {"set": "hasOil"}], "lose": "\"Twelve Crumbs, dearie.\""},
+				{"id": "salve", "text": "Buy a plaster (5 Crumbs)", "needs": {"bol": 5},
+					"win": "\"There you go.\"", "win_ops": [{"bol": -5}, {"give": "salve"}], "lose": "\"Five Crumbs.\""},
+				{"id": "bread", "text": "Buy a crust sandwich (4 Crumbs)", "needs": {"bol": 4},
+					"win": "\"There you go.\"", "win_ops": [{"bol": -4}, {"give": "bread"}], "lose": "\"Four Crumbs.\""},
+				{"id": "antidote", "text": "Buy tummy syrup (4 Crumbs)", "needs": {"bol": 4},
+					"win": "\"There you go.\"", "win_ops": [{"bol": -4}, {"give": "antidote"}], "lose": "\"Four Crumbs.\""},
+				{"id": "sell", "text": "Sell your shiny things",
+					"win": "Auntie Teapot counts out Crumbs.", "win_ops": [{"sell": "valuables"}]},
+				{"id": "gossip", "text": "Ask for gossip",
+					"win": "\"A crow to the east has a music box from the Toybox Hills. Bandit, that one.\"",
 					"win_ops": [{"set": "heardThief"}, {"learn": "graves"}]},
 			]},
 	],
 	"thief": [
-		{"greeting": "The thief has an old lantern on their belt. \"Mine now.\"",
+		{"greeting": "The crow has a little music box under one wing. \"Finders keepers.\"",
 			"choices": [
-				{"id": "curse", "text": "\"That lantern keeps the dead asleep.\"", "needs": {"flag": "stoneRead"},
-					"win": "The thief drops it. \"Keep it, then.\"", "win_ops": [{"set": "hasLantern"}, {"set": "thiefDone"}],
+				{"id": "curse", "text": "\"That box keeps the old toys asleep.\"", "needs": {"flag": "stoneRead"},
+					"win": "The crow drops it like it's hot. \"Keep it, then. KEEP IT.\"", "win_ops": [{"set": "hasLantern"}, {"set": "thiefDone"}],
 					"lose": "\"Sure it does.\""},
-				{"id": "buy", "text": "Buy it (15 Bol)", "needs": {"bol": 15},
-					"win": "\"Pleasure.\"", "win_ops": [{"bol": -15}, {"set": "hasLantern"}, {"set": "thiefDone"}],
-					"lose": "\"Fifteen.\""},
-				{"id": "fight", "text": "Take it",
-					"win": "The thief draws two knives.", "win_ops": [{"fight": "thief"}]},
+				{"id": "buy", "text": "Buy it (15 Crumbs)", "needs": {"bol": 15},
+					"win": "\"Pleasure doing crime with you.\"", "win_ops": [{"bol": -15}, {"set": "hasLantern"}, {"set": "thiefDone"}],
+					"lose": "\"Fifteen. Crows can count.\""},
 			]},
 	],
 }
@@ -493,23 +497,23 @@ const SCENES := {
 	"welcome": [
 		{"music": "event"},
 		{"camera": "elder", "ticks": 30},
-		{"say": "elder", "text": "There you are.{w:20} Come here.▼The altar on the north road has gone {s:12}dark{s:45}.▼Take this, and see what you can do."},
+		{"say": "elder", "text": "Ah, there you are.{w:20} Come here.▼The Great Night-Light on the Bedtime Road has gone {s:12}out{s:45}.▼Without it, the bedtime things get... {s:12}ideas{s:45}. Take this."},
 		{"camera": "board", "ticks": 30},
-		{"say": "elder", "text": "The board has the news.{w:15} The hiring hall can lend you company."},
+		{"say": "elder", "text": "The board has the news.{w:15} The Friend Hall can lend you company."},
 		{"camera": "reset", "ticks": 20},
 		{"music": "field"},
-		{"ops": [{"give": "salve"}, {"news": "The elder gave you a salve."}]},
+		{"ops": [{"give": "salve"}, {"news": "Grandpa Bulb gave you a plaster."}]},
 	],
 	"altar_lit": [
 		{"music": "jingle", "track": "fanfare"},
 		{"camera": "altarstone", "ticks": 40},
 		{"wait": 30},
-		{"say": "$lead", "text": "{s:20}It's lit.{w:30}{s:45}"},
+		{"say": "$lead", "text": "{s:20}It's glowing.{w:30}{s:45}"},
 		{"camera": "reset", "ticks": 30},
 	],
 	"hills_first": [
 		{"camera": "bones1", "ticks": 30},
-		{"say": "$lead", "text": "Is that skeleton {s:15}moving?{s:45}★"},
+		{"say": "$lead", "text": "Is that teddy {s:15}breathing?{s:45}★"},
 		{"wait": 20},
 		{"camera": "reset", "ticks": 20},
 	],
@@ -525,9 +529,9 @@ static func new_character(id: String, name: String, cls: String) -> Dictionary:
 static func ending(outcomes: Dictionary) -> Dictionary:
 	var done: int = outcomes.values().filter(func(s): return s == "done").size()
 	if outcomes.get("altar") != "done":
-		return {"title": "Ending: The Dark Altar", "text": "The altar never burned again."}
+		return {"title": "The End: Lights Out", "text": "The Great Night-Light never glowed again. Everyone sleeps with the big light on. Nobody sleeps well."}
 	if done == outcomes.size():
-		return {"title": "Ending: All Set Right", "text": "Every trouble was dealt with."}
+		return {"title": "The End: Happily Ever After", "text": "Every trouble was put to bed. Even the teddies."}
 	if done == 1:
-		return {"title": "Ending: One Light", "text": "The altar burns, but little else went right."}
-	return {"title": "Ending: Mostly Well", "text": "Most of the world's troubles were dealt with."}
+		return {"title": "The End: One Little Light", "text": "The Night-Light glows, but little else went right. It's still a bedtime story. Technically."}
+	return {"title": "The End: Mostly Cozy", "text": "Most of the troubles were tucked in. A few are still under the bed."}

@@ -186,3 +186,68 @@ one person leaving can't break things for everyone else.
    (offerings), a meta-currency across worlds (Clear Points), cosmetics made
    from it, persistent avatars working in others' worlds (house-sitters), and
    a shared shop economy.
+
+## 8. Second pass (2026-12-07): dungeons, God's economy, persistence
+
+Three read-only passes over the decomp, focused on what the synthesis needs
+(docs/DESIGN.md). Evidence keys as above; *(inferred)* where not stated.
+
+### Incidents climax in dungeons
+- Most arcs end underground. The jobs are: reach a depth and beat a boss;
+  fetch or charge a key item; solve a puzzle (fragments into a crest); rescue
+  a lost NPC who gives a key; destroy spawners; escape a tower (a whole-world
+  mode). `scripts.tsv:14754` (debug menus listing every incident's steps).
+- Story state changes dungeons: guards appear, an army takes a mountain,
+  chests appear, a labyrinth goes dark, golems wake. Roaming NPCs move
+  between zones as the story advances.
+- Dungeon layouts are fixed; spawns are weighted and approved by the zone's
+  script.
+- Discovery: NPC requests, "heard from" gossip (some steps need three
+  sources), world notices, summons, a status board phrased "It seems...",
+  rumours in the news, and God's whispers.
+- **Non-linear:** several threads are live at once and stage keys stack
+  them. One gate has several alternative openers (a festival, a locksmith,
+  a freed prisoner). Arcs chain (finishing one starts the next; one counts
+  as done when the villain steals the thing). Arcs have per-stage variants.
+- **Failure is real and forks the world:** a wrong choice fails an arc; a
+  failed repair puts the villains in charge and the finale becomes a prison
+  break, with its own failure ending. Others can solve incidents while you're
+  offline. Valuables go to lost property so nothing soft-locks.
+- 14 endings; the stage branch and earlier outcomes choose which finale is
+  open. Regions open by story gates; lamps open by visiting a town's altar.
+  No fog of war.
+
+### God's economy
+- **Offerings:** a phone in town takes a message plus coins, which become
+  God's power. The giver is named in a broadcast and in a 500-line public
+  log ("Notices"). The giver gets nothing back but thanks.
+- **Clear Points:** Questers are scored on deeds in three praise tiers; a
+  retry halves carried coin and adds 5% to a penalty rate (max 50%); the
+  payout is score × (100 − penalty)%. God earns points when the big incident
+  is solved, more for more Questers guided; a saved "Guided" count is shown
+  when browsing worlds. Destroying the world forfeits them.
+- Points buy, across worlds: mascots (after an ending teaches the recipe),
+  accessories (given at endings), and miracle unlocks (100–600). The two
+  world-changers aren't bought; endings grant them.
+- Summons, lures and golems work only where an incident is active; a summon
+  costs the incident's average monster value; nothing during scenes.
+- God's chests are short-lived boxes anyone may open once (3–4 openers),
+  rolling an instant effect; one kind always releases a monster.
+- No bank. Face-to-face gifting and remote sending of items or coins.
+
+### Persistence and social
+- **Per world:** items, coins, levels. **At home, across worlds:** name,
+  Clear Points, mascot and accessory unlocks; for God, miracle unlocks and
+  the Guided count.
+- Cosmetics: Head, Face, Chest, Back; about 60, flavour only, joke items
+  included; earned at endings; kept at home.
+- Hand-holding keys: doors and chests that count people ("%d more people"),
+  pull-blocks, and dragging a heavy washed-up gift to an NPC, one reward per
+  person, with a world-wide stock that refills.
+- World modes, started by God only with everyone gathered at the hub and
+  only before the world goes too far: a turf war (13 camps, diminishing
+  points, captured monsters join you) and a contagion (secret offerings at a
+  shrine wake a king; the cursed convert others; garlic and the king's
+  defeat end it). Shared counters: a festival that needs 10 volunteers.
+- Rescue: spend your own Exp to revive a friend; downed players can be
+  towed in a chain *(inferred)*; preset "help me" calls reach God too.

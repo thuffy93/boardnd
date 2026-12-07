@@ -835,7 +835,10 @@ func _build_things(z: Dictionary) -> void:
 			"npc":
 				var p: Puppet = _folk.get(c.id)
 				if p == null or not is_instance_valid(p):
-					p = Puppet.make("res://assets/kaykit/characters/%s.glb" % t.look, t.gear, 1.3)
+					if PaperPuppet.enabled():
+						p = PaperPuppet.picture(PaperArt.folk(c.id), [], 1.3 * Walker.PAPER_SCALE)
+					else:
+						p = Puppet.make("res://assets/kaykit/characters/%s.glb" % t.look, t.gear, 1.3)
 				_folk.erase(c.id)
 				p.position = at
 				p.rotation.y = _face_toward_center(c.pos)
@@ -1005,6 +1008,14 @@ func _edge_rock(c: Vector2i) -> bool:
 
 func make_monster(c: Dictionary) -> Puppet:
 	var st: Dictionary = WorldDef.MONSTERS[c.type]
+	if PaperPuppet.enabled() and PaperArt.BEASTS.has(c.type):
+		var pp := PaperPuppet.picture(PaperArt.beast(c.type), [],
+			1.25 * Walker.PAPER_SCALE * float(PaperArt.BEASTS[c.type].scale))
+		pp.set_meta("monster", true)
+		if c.mode == "lurk":
+			pp.hold("Skeletons_Inactive_Floor_Pose")  # asleep, flat on the floor
+		_root.add_child(pp)
+		return pp
 	var folder := "monsters" if String(st.look).begins_with("Skeleton") else "characters"
 	var p := Puppet.make("res://assets/kaykit/%s/%s.glb" % [folder, st.look], st.get("gear", []), float(st.height))
 	p.set_meta("monster", true)

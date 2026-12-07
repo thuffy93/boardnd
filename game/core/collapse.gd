@@ -63,7 +63,7 @@ static func start(z: Dictionary, early := false) -> Array:
 	waves = waves.filter(func(w): return not w.is_empty())
 	z.crumble = {"waves": waves, "i": 0, "cracked": -1, "gone": {},
 		"next": int(z.tick) + WorldDef.CRACK_TICKS + (0 if early else WorldDef.CRUMBLE_EVERY - WorldDef.CRACK_TICKS)}
-	return [{"t": "floorClock", "text": "The floor is cracking! Get out, or go down!", "crumble": true}]
+	return [{"t": "floorClock", "text": "The page is tearing! Get out, or go down!", "crumble": true}]
 
 
 ## God's Shake: the next wave comes now (or the crumble starts).

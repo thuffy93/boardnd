@@ -1,5 +1,9 @@
 # The Pit: a brainrot storybook on the Homeland engine
 
+> **2026-12-07:** docs/DESIGN.md is now the design of record: how troubles,
+> dungeons, God, persistence and DMT fit together, and the order of work.
+> This file keeps the details of what's built (the dive, items, art).
+
 Status: direction set 2026-12-06. This supersedes FOUNDATION.md's design
 layer. Classes, stats, techniques, turn-based fights, stages and incidents
 are leaving the live loop, and their code is being cleaned out. What we keep
@@ -55,6 +59,30 @@ deeper you go:
   (a toaster, a teapot, a boot, a cabbage). All original.
 - **Monsters:** bedtime things gone wrong: sock goblins, a shushing
   librarian ghost, a teddy that's too big, the Lamp that Watches.
+
+## The story so far (in the game now)
+
+The first chapter is written in the storybook voice over the engine's
+existing story (internal ids unchanged; see content/world_def.gd).
+
+- **Crumbwick**, the hub. Money is **Crumbs**. Grandpa Bulb (a lightbulb)
+  gives the main quest; Mrs. Cabbage gossips; the Friend Hall hires
+  Toastlings, Cabbages and Teapots; the Lost & Found keeps fallen packs;
+  the Nap Mat gets you back on your feet.
+- **The Great Night-Light** (main): it went out on Night-Light Hill, at the
+  end of the Bedtime Road, so the bedtime things get ideas. Bring it
+  **Glow Juice**: from the Lamp that Watches (its bridge toll), Auntie
+  Teapot in the Bedtime Marsh, or the Bubble Miller.
+- **The Bubble Mill:** rubber ducks jam the stream; no bubbles, ruined baths.
+- **The Toybox Hills:** forgotten toys won't sleep because the Bandit Crow
+  stole the **Lullaby Box**. Too-Big Teddy is up and about.
+- **Little Boot Is Lost** (request): down the Pit, on 3F.
+- **The Pit's monsters:** Too-Big Teddy (lurks), Sock Goblin (wanders),
+  Shushing Ghost (watches, calls friends), Dust Bunny (runs).
+- **Chapters:** the engine's stages are shown as chapters; trouble left
+  alone gets worse as the pages turn. Endings are "The End: ...".
+- **The narrator:** cheerful, put-upon, a little unhinged ("BONK! ...
+  Nobody is surprised."). God's miracles read as someone turning the pages.
 
 ## The world: Homeland's connected map, with Mystery Dungeon floors below
 
@@ -135,7 +163,7 @@ that choice is still open.
 - **Web needs:** a WebSocket or WebRTC transport, and a hosted or relayed
   host.
 
-## Order of work
+## Order of work (done through step 4; the rest moved to DESIGN.md §9)
 
 1. Item instances: rarity, traits, history (`core/loot.gd`).
 2. Clean out the dead turn-based combat code.

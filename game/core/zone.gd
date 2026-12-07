@@ -923,7 +923,7 @@ static func _clock(z: Dictionary) -> Array:
 		m.mode = "fight"  # they come looking
 		z.creatures[id] = m
 		ids.append(id)
-	return [{"t": "spawned", "ids": ids, "text": "You hear something coming."}]
+	return [{"t": "spawned", "ids": ids, "text": "You hear something squeaking closer."}]
 
 
 ## A monster joins the fight, and calls its allies nearby to join it.
@@ -1105,7 +1105,7 @@ static func _reclaim(z: Dictionary, c: Dictionary) -> Array:
 	var v: Dictionary = z.world
 	var l: Dictionary = v.get("lost", {}).get(c.owner, {})
 	if l.is_empty() or (l.items.is_empty() and int(l.bol) == 0):
-		return [{"t": "say", "id": "keeper", "name": "Lost Property", "text": "\"Nothing here for you.\""}]
+		return [{"t": "say", "id": "keeper", "name": "Lost & Found", "text": "\"Nothing here for you. Not even a sock.\""}]
 	var events: Array = []
 	var left: Array = []
 	for it in l.items:
@@ -1119,7 +1119,7 @@ static func _reclaim(z: Dictionary, c: Dictionary) -> Array:
 		v.lost.erase(c.owner)
 	else:
 		v.lost[c.owner] = {"items": left, "bol": 0}
-		events.append({"t": "say", "id": "keeper", "name": "Lost Property", "text": "\"The rest will keep. Come back with room.\""})
+		events.append({"t": "say", "id": "keeper", "name": "Lost & Found", "text": "\"The rest will keep. Come back with room.\""})
 	return events
 
 

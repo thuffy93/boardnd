@@ -182,6 +182,11 @@ func holding() -> String:
 	return _held
 
 
+## Whether this puppet has a move by that name (the paper ones fake them all).
+func can(anim_name: String) -> bool:
+	return anim != null and anim.has_animation(anim_name)
+
+
 func _on_finished(_name: StringName) -> void:
 	if _oneshot:
 		_oneshot = false

@@ -105,7 +105,7 @@ func open_ring() -> void:
 	if String(me.id).get_file().begins_with("hire"):
 		entries.append({"id": "dismiss", "label": "Send home", "glyph": "⌂", "detail": "%s leaves the party" % me.name})
 	entries += [
-		{"id": "journal", "label": "Journal", "glyph": "✎"},
+		{"id": "journal", "label": "Storybook", "glyph": "✎"},
 		{"id": "chat", "label": "Chat", "glyph": "…"},
 		{"id": "options", "label": "Options", "glyph": "⚙"},
 	]

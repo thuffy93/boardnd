@@ -87,7 +87,7 @@ static func generate(id: String, spec: Dictionary, seed: int) -> Dictionary:
 			if it != "":
 				items.append(it)
 		def.things.append({"id": "cache", "kind": "use", "name": "Cache", "pos": _arr(_pos(def, _mid(r))),
-			"action": "loot", "items": items, "prompt": "Open the cache", "look": "cache"})
+			"action": "loot", "items": items, "prompt": "Open the treasure tin", "look": "cache"})
 	if g.has("junk"):
 		# Junk everywhere but the start room: rarer finds lie deeper in.
 		for i in int(g.junk.count):

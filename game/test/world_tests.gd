@@ -174,8 +174,8 @@ func _resolving_moves_the_world_on() -> void:
 func _the_world_ends_when_everything_resolves() -> void:
 	var v := _world()
 	var ev := WorldState.apply(v, [{"set": "jamCleared"}, {"set": "millDone"}, {"set": "altarLit"}, {"set": "gravesDone"}])
-	_check.call(_has(ev, "ending", {"title": "Ending: All Set Right"}) and v.ended, "settle everything: the best ending")
+	_check.call(_has(ev, "ending", {"title": "The End: Happily Ever After"}) and v.ended, "settle everything: the best ending")
 	v = _world()
 	ev = WorldState.apply(v, [{"set": "altarLit"}, {"set": "gravesDone"}])
-	_check.call(_has(ev, "ending", {"title": "Ending: Mostly Well"}), "a failure along the way: another ending")
+	_check.call(_has(ev, "ending", {"title": "The End: Mostly Cozy"}), "a failure along the way: another ending")
 	_check.call(v.incidents.mill.state == "failed", "with the incident you left behind failed")
