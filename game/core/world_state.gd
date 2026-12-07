@@ -29,6 +29,7 @@ static func create(seed: int, party: Array = []) -> Dictionary:
 		"rescues": [],  # packs left on dungeon floors, waiting to be found
 		"lost": {},  # name -> {items, bol}: what the lost-property keeper holds
 		"next_rescue": 1,
+		"chains": [],  # hand-holding chains: arrays of character ids, the head first
 	}
 	for id in WorldDef.INCIDENTS:
 		var inc: Dictionary = WorldDef.INCIDENTS[id]
@@ -306,3 +307,42 @@ static func _log(v: Dictionary, line: String) -> void:
 	v.news.append(line)
 	if v.news.size() > 40:
 		v.news.pop_front()
+
+
+# ---------------------------------------------------------------- chains
+
+## The chain this character holds hands in (head first), or [] if none.
+static func chain_of(v: Dictionary, id: String) -> Array:
+	for ch in v.get("chains", []):
+		if ch.has(id):
+			return ch
+	return []
+
+
+## `a` takes `b`'s hand: a (with any chain of its own) joins the end of b's
+## chain. False if it would be too long, or they already hold hands.
+static func link(v: Dictionary, a: String, b: String) -> bool:
+	if not v.has("chains"):
+		v.chains = []
+	var ca := chain_of(v, a)
+	var cb := chain_of(v, b)
+	if not ca.is_empty() and ca == cb:
+		return false
+	var joined: Array = (cb if not cb.is_empty() else [b]) + (ca if not ca.is_empty() else [a])
+	if joined.size() > WorldDef.CHAIN_MAX:
+		return false
+	v.chains.erase(ca)
+	v.chains.erase(cb)
+	v.chains.append(joined)
+	return true
+
+
+## Lets go: the character leaves its chain; a chain of one is no chain.
+static func unlink(v: Dictionary, id: String) -> bool:
+	var ch := chain_of(v, id)
+	if ch.is_empty():
+		return false
+	ch.erase(id)
+	if ch.size() < 2:
+		v.chains.erase(ch)
+	return true

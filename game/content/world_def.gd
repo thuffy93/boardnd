@@ -21,6 +21,18 @@ class_name WorldDef
 ## {"exp": n}, {"scene": id}, {"news": text}.
 
 const START_BOL := 20
+## Hand-holding (Homeland's chains, our numbers). Each member's rank is how
+## many others in the chain stand with it here. Rank raises the maximums:
+## Life by CHAIN_LIFE * rank^0.6 (diminishing), POW by CHAIN_POW * rank.
+## While linked, a plain attack drains POW (more at higher levels); with
+## none left it's free, so the cost is your techniques, never your turn.
+const CHAIN_MAX := 8
+const LINK_RANGE := 2.6  # how close to reach out a hand
+const LINK_FOLLOW := 3.2  # how far a member may trail the one ahead
+const CHAIN_LIFE := 0.25
+const CHAIN_POW := 0.1
+const OFFER_TICKS := 300  # a hand held out waits this long
+
 const PARTY_MAX := 3  # you plus two hirelings
 const HIRE_COST := 10
 const LEVEL_MAX := 50
@@ -31,22 +43,23 @@ const RESCUE_TICKS := 30 * 60 * 20
 
 ## Classes: fixed level-1 stats, growth per level, and techniques by level.
 ## stat(level) = base + floor(rate * (level - 1)). `mult` scales the Exp table.
+## `lends`: the technique this class lends whoever holds hands with it.
 const CLASSES := {
 	"fighter": {"name": "Fighter", "look": "Knight", "gear": ["1H_Sword", "Round_Shield"], "attack": "1H_Melee_Attack_Chop",
 		"move": 5.8, "mult": 1.0,
 		"base": {"life": 44, "pow": 12, "power": 12, "speed": 8, "wisdom": 6},
 		"rate": {"life": 6.0, "pow": 1.5, "power": 1.6, "speed": 0.6, "wisdom": 0.4},
-		"techniques": {"double": 1, "breaker": 3, "sweep": 5}},
+		"techniques": {"double": 1, "breaker": 3, "sweep": 5}, "lends": "breaker"},
 	"scout": {"name": "Scout", "look": "Rogue_Hooded", "gear": ["Knife", "Knife_Offhand"], "attack": "Dualwield_Melee_Attack_Stab",
 		"move": 6.6, "mult": 0.9,
 		"base": {"life": 36, "pow": 14, "power": 10, "speed": 12, "wisdom": 8},
 		"rate": {"life": 4.5, "pow": 1.8, "power": 1.3, "speed": 1.2, "wisdom": 0.6},
-		"techniques": {"flurry": 1, "venom": 2, "lull": 4}},
+		"techniques": {"flurry": 1, "venom": 2, "lull": 4}, "lends": "venom"},
 	"mage": {"name": "Mage", "look": "Mage", "gear": ["2H_Staff"], "attack": "1H_Melee_Attack_Chop",
 		"move": 6.0, "mult": 1.1,
 		"base": {"life": 30, "pow": 24, "power": 7, "speed": 9, "wisdom": 13},
 		"rate": {"life": 3.5, "pow": 3.0, "power": 0.8, "speed": 0.8, "wisdom": 1.6},
-		"techniques": {"heal": 1, "fire": 1, "raise": 4, "blaze": 6}},
+		"techniques": {"heal": 1, "fire": 1, "raise": 4, "blaze": 6}, "lends": "heal"},
 }
 
 ## Techniques. Timing fields drive the action: dur, hits (ticks), scale
@@ -145,7 +158,7 @@ const ITEMS := {
 	"tonic": {"name": "Tonic", "kind": "use", "pow": 12, "text": "Restores 12 POW."},
 	"antidote": {"name": "Antidote", "kind": "use", "cure": ["poison"], "text": "Cures poison."},
 	"herb": {"name": "Clearing Herb", "kind": "use", "cure": ["poison", "blind", "silence", "paralysis", "sleep"], "text": "Cures every status."},
-	"bread": {"name": "Trail Bread", "kind": "use", "pow": 20, "text": "Restores 20 POW. Food for the road."},
+	"bread": {"name": "Trail Bread", "kind": "use", "pow": 20, "text": "Restores 20 POW. Worth packing for the caves."},
 	"revivestone": {"name": "Revive Stone", "kind": "use", "revive": 0.5, "text": "Gets a fallen ally back up with half their Life."},
 	"club": {"name": "Club", "kind": "weapon", "power": 2, "text": "+2 Power."},
 	"blade": {"name": "Blade", "kind": "weapon", "power": 4, "text": "+4 Power."},

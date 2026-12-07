@@ -27,7 +27,8 @@ Homeland cite HOMELAND_STUDY.md. Judgements are marked *(opinion)*.
    as in Homeland.)*
 6. **A handful of moves with limited uses.** Moves are learned by level
    and you choose which few to carry.
-7. **Belly.** You get hungry as you walk and eat to keep going.
+7. **Belly.** You get hungry as you walk and eat to keep going. *(Not
+   taken: tried and removed, see §5 Q2.)*
 8. **Fainting costs money and items, but levels stay.** Friends can rescue
    you so you keep them.
 9. **Turn-based on a grid.** Nothing happens until you act.
@@ -45,7 +46,7 @@ that results.
 | 4 | Hand-holding chain: travels together, can't leave the fallen (not built) | Players who link up form one team, take the stairs together and share the team cap of 4 | A co-op team |
 | 5 | **Bind on proximity; each action is a turn; monsters answer by Speed; nobody waits for anyone** (built) | **Unchanged** (§3: one rule set everywhere) | Turn-based fights, multiplayer-safe |
 | 6 | Techniques cost POW, learned at set levels (built) | Carry 4 techniques, which fills a 4-slot ring. Swap them in town | A few moves with limited uses |
-| 7 | POW, the technique resource (built) | **Built:** underground, POW doesn't regenerate and walking spends it. Food restores it. At 0 POW there are no techniques, and then Life drains | Belly, merged with move uses |
+| 7 | POW, the technique resource (built) | **Built:** underground, POW doesn't regenerate, so what you bring down is what you have. Supplies restore it. (Walking costs and starving were tried and removed.) | Attrition, in place of a belly |
 | 8 | Incidents, rumours, notice board (built) | Incidents also **generate requests**: rescue X on floor 4 of the Marsh caves, deliver a cure, escort a client. Main incidents stay the story and still move the stages | Job board and rank |
 | 9 | Hub lamps opened by an altar (built) | The lamps become dungeon entrances that open as the story goes on | Dungeon select |
 | 10 | Homeland's multi-floor labyrinth, tower and mines; zones that open and close (zones built) | A floor is a zone generated from a seed when it opens. Stairs are an exit to the next floor's zone | Generated floors |
@@ -134,17 +135,21 @@ decide on.
    Different mascot traits still give the team distinct roles. Role-gated
    shortcuts (a wall only a strong mascot can break, a gap only a nimble
    one can cross) make the choice matter.
-2. **Is POW the belly?** Try merging them in the prototype, but only with:
-   - a visible steps-left readout;
-   - early warnings;
-   - a slow Life drain once POW is empty.
+2. **Is POW the belly? Decided (2026-12-06): no hunger at all.** The belly
+   was built (walking spent POW, and at 0 you starved) and then removed.
+   The user's reason: starving doesn't make sense in our game. Homeland
+   has no hunger, and nothing in the fiction sets it up. Merging it into
+   POW also made walking eat the technique resource, so a dive's tension
+   was about step counts rather than fights.
 
-   Add a per-floor team clock: the longer the team stays, the more and the
-   stronger monsters get. The clock never throws the team out.
+   What remains:
+   - **POW doesn't regenerate underground.** It's still used only for
+     techniques, and supplies restore it. This is tabletop-style attrition.
+   - **A per-floor clock.** The longer the team stays, the more monsters
+     come. The clock never throws the team out.
 
-   If playtesters can't say why they ran dry, drop hunger and keep only the
-   clock. Dungeon Crawl Stone Soup did that when it removed food and kept a
-   floor clock.
+   This is the research's fallback, and it's what Dungeon Crawl Stone Soup
+   did when it removed food and kept a floor clock.
 
    Tabletop warns that a clock makes players beeline for the stairs, so
    rewards have to sit off the shortest path.
@@ -198,7 +203,7 @@ decide on.
   - no losses that grow while a player is offline;
   - alerts to offline friends are opt-in;
   - the faint rules are shown before every dive.
-- Host presets for fainting cost, hunger and the rescue window are chosen
+- Host presets for fainting cost and the rescue window are chosen
   when the world is made and shown to everyone who joins. This is
   tabletop's session zero, translated.
 
@@ -237,12 +242,9 @@ What's in the build, under Homeland's rules (§3):
     - one crowded setback room.
   - Floor 3 is the bottom and has a monster by the stairs.
   - The host sends the generated layout to clients with the zone picture.
-- **The belly** (`Zone._hunger`):
-  - underground, every 12 units walked costs 1 POW, and POW doesn't
-    regenerate;
-  - at 0 POW, walking costs 2 Life, and you can starve;
-  - Trail Bread restores 20 POW (from caches, or the merchant for 4 Bol);
-  - the party card shows "~N steps" left, and warns at ¼ POW and at 0.
+- **Attrition:** underground, POW doesn't regenerate. Trail Bread
+  restores 20 POW; caches have some, and the merchant sells it for 4 Bol.
+  (A walking cost and starving were built, then removed: §5 Q2.)
 - **The floor clock** (`Zone._clock`):
   - after 3 minutes on a floor (180 s), you get a warning;
   - then every 60/50/40 s on floors 1/2/3, a group arrives already
@@ -277,8 +279,8 @@ Not built yet:
 - the rescuer's thank-you gift;
 - a 4-slot technique ring;
 - house-sitters doing rescues;
-- host presets for fainting cost, hunger and the rescue window;
+- host presets for fainting cost and the rescue window;
 - real cave art.
 
-The tuning numbers (belly 12 units per POW, clock times, pack expiry) are
+The tuning numbers (clock times, pack expiry) are
 first guesses waiting for a playtest.

@@ -50,8 +50,16 @@ func disconnect_client(cid: int) -> void:
 	if cl == null:
 		return
 	if cl.state == "in":
+		# Logging off lets go of every hand you held.
+		var ids: Array = world.accounts.get(cl.name, {}).get("sheets", []).map(func(s): return s.id)
+		var z = zones.get(cl.map)
+		if z != null:
+			ids.append_array(Zone.mine(z, cl.name))
 		_store(cl)
 		_leave_zone(cid)
+		for id in ids:
+			WorldState.unlink(world, id)
+		_sync_world()
 	clients.erase(cid)
 
 
@@ -315,6 +323,7 @@ func _world_lite() -> Dictionary:
 		lost[n] = {"items": world.lost[n].items.size(), "bol": int(world.lost[n].bol)}
 	return {"stage": world.stage, "flags": world.flags.duplicate(), "accounts": purses,
 		"incidents": world.incidents.duplicate(true), "news": world.news.duplicate(), "ended": world.ended,
+		"chains": world.get("chains", []).duplicate(true),
 		"rescues": world.get("rescues", []).map(func(r): return {"name": r.name, "map": r.map, "owner": r.owner}), "lost": lost}
 
 

@@ -538,7 +538,7 @@ func refresh_party(z: Dictionary, controlled: String, v: Dictionary = {}) -> voi
 		_purse.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_party.add_child(_purse)
 	for id in z.order:
-		_update_card(_cards[id], z.creatures[id], z.get("dungeon", false))
+		_update_card(_cards[id], z.creatures[id])
 	_purse.text = ""
 	if not v.is_empty() and Game.client:
 		var me: Dictionary = v.accounts.get(Game.client.name, {})
@@ -583,7 +583,7 @@ func _make_card(lit: bool) -> Dictionary:
 	return {"card": card, "name": name, "hp": hp, "xp": xp, "pow": pow, "info": info, "status": status}
 
 
-func _update_card(k: Dictionary, c: Dictionary, underground := false) -> void:
+func _update_card(k: Dictionary, c: Dictionary) -> void:
 	var downed: bool = c.state == "downed"
 	var s: Dictionary = c.sheet
 	k.name.text = "%s  Lv %d%s" % [c.name, Growth.level(s), "  (fallen!)" if downed else ""]
@@ -592,14 +592,9 @@ func _update_card(k: Dictionary, c: Dictionary, underground := false) -> void:
 	k.xp.set_values(Growth.progress(s), 1.0)
 	k.pow.set_values(float(c.get("pow", 0)), float(maxi(1, int(c.get("powMax", 1)))))
 	k.info.text = "Life %d/%d · POW %d/%d" % [int(c.hp), int(c.hpMax), int(c.get("pow", 0)), int(c.get("powMax", 0))]
+	if int(c.get("rank", 0)) > 0:
+		k.info.text += " · ✋%d" % int(c.rank)
 	var notes: Array = c.get("status", {}).keys().map(func(x): return WorldDef.STATUSES[x].name)
-	if underground and not downed:
-		# The belly: how far this POW will carry you before hunger bites.
-		var left := int(int(c.get("pow", 0)) * Zone.BELLY_STEP - float(c.get("belly", 0.0)))
-		if int(c.get("pow", 0)) <= 0:
-			notes.push_front("Starving!")
-		else:
-			k.info.text += " · ~%d steps" % maxi(0, left)
 	k.status.text = ", ".join(notes)
 	k.status.visible = k.status.text != ""
 

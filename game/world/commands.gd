@@ -111,6 +111,14 @@ func target_ring(id: String) -> void:
 			"detail": "POW %d / %d" % [int(me.pow), int(me.powMax)]})
 		entries.append({"id": "item", "label": "Item", "glyph": "◆", "enabled": not _items_for(me, "revive").is_empty()})
 	elif t.kind == "quester":
+		var together: bool = WorldState.chain_of(Game.zone.world, me.id).has(id)
+		if together:
+			entries.append({"id": "unlink", "label": "Let go", "glyph": "✋", "detail": "Walk on your own again"})
+		else:
+			var offered: bool = t.get("offer", "") == me.id
+			entries.append({"id": "link", "label": "Take hand" if offered else "Join hands", "glyph": "✋",
+				"detail": ("%s is holding out a hand" % t.name) if offered else (
+					"Stronger together; swings cost POW" if t.owner == me.owner else "Hold out a hand to %s" % t.name)})
 		entries.append({"id": "give", "label": "Give", "glyph": "➜", "enabled": not Items.bag(me.sheet).is_empty()})
 		entries.append({"id": "tech", "label": "Technique", "glyph": "✦", "enabled": not _support_techs(me, "heal_at").is_empty(),
 			"detail": "POW %d / %d" % [int(me.pow), int(me.powMax)]})
@@ -179,6 +187,10 @@ func _target_chosen(id: String, what: String) -> void:
 		"lead":
 			_menus().clear()
 			world._set_controlled(id)
+		"link":
+			_send({"type": "link", "target": id})
+		"unlink":
+			_send({"type": "unlink"})
 		"give":
 			_open_bag_for(func(item): _send({"type": "give", "item": item, "to": id}), "Give %s what?" % Game.zone.creatures[id].name)
 		"tech":
@@ -290,6 +302,10 @@ func open_ring() -> void:
 			"enabled": not me.get("techs", []).is_empty(), "detail": "POW %d / %d" % [int(me.pow), int(me.powMax)]},
 		{"id": "gear", "label": "Gear", "glyph": "⛨"},
 		{"id": "status", "label": "Status", "glyph": "♥"},
+	]
+	if not WorldState.chain_of(Game.zone.world, me.id).is_empty():
+		entries.append({"id": "unlink", "label": "Let go", "glyph": "✋", "detail": "Holding hands with %d" % int(me.get("rank", 0))})
+	entries += [
 		{"id": "journal", "label": "Journal", "glyph": "✎"},
 		{"id": "chat", "label": "Chat", "glyph": "…"},
 		{"id": "options", "label": "Options", "glyph": "⚙"},
@@ -322,6 +338,8 @@ func _ring_chosen(id: String) -> void:
 			world.hud.open_chat()
 		"options":
 			_menus().push(OptionsMenu.new())
+		"unlink":
+			_send({"type": "unlink"})
 
 
 # ---------------------------------------------------------------- techniques & items as rings

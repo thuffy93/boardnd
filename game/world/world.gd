@@ -201,9 +201,16 @@ func _physics_process(delta: float) -> void:
 		w.speed = Zone.move_speed(c)
 		w.locked = c.state in ["act", "brace", "hurt", "downed"]
 		w.set_downed(c.state == "downed")
+		# Holding hands with someone ahead: walk after them (a fallen
+		# member is towed along).
+		var trailing := _follow_chain(z, w, c)
+		if trailing and c.state == "downed":
+			w.locked = false
 		w.set_guard(c.steady)
 		w.set_status(ACT_LABELS.get(c.act.get("kind", ""), "") if c.state == "act" else "")
-		if id == controlled:
+		if trailing:
+			w.step(delta, Vector3.ZERO)
+		elif id == controlled:
 			if Zone.bound(c):
 				_hold_fight_slot(z, w, c)
 				if Game.autoplay:
@@ -216,6 +223,7 @@ func _physics_process(delta: float) -> void:
 			w.step(delta, Vector3.ZERO)
 		Game.request(id, {"type": "move", "x": w.global_position.x, "z": w.global_position.z, "fx": w.facing.x, "fz": w.facing.z})
 
+	_draw_chains(z)
 	var lead: Walker = walkers[controlled]
 	if _trail.is_empty() or _trail.back().distance_to(lead.global_position) > 0.25:
 		_trail.append(lead.global_position)
@@ -224,9 +232,6 @@ func _physics_process(delta: float) -> void:
 
 	camera.target = lead
 	scenery.set_palette(scenery.palette_at(z, me.pos))
-	# Underground, POW drains as you walk: keep the cards current.
-	if z.def.get("dungeon", false) and Engine.get_physics_frames() % 10 == 0:
-		_refresh_ui()
 	_sync_creatures(delta, z)
 	_update_prompt(z, me)
 	# Walk into a way out and the party goes on.
@@ -358,6 +363,60 @@ func _on_touch(action: String, pressed: bool) -> void:
 			_switch()
 		"journal":
 			hud.toggle_journal(Game.story)
+
+
+## A chain member walks after the one ahead of it. True if it's trailing.
+func _follow_chain(z: Dictionary, w: Walker, c: Dictionary) -> bool:
+	var ahead = Zone._ahead(z, c)
+	if ahead == null or Zone.bound(c) or Zone.bound(ahead):
+		return false
+	var a: Vector3 = walkers[ahead.id].global_position if walkers.has(ahead.id) else Vector3(ahead.pos.x, 0, ahead.pos.y)
+	var to: Vector3 = a - w.global_position
+	to.y = 0
+	if to.length() > 1.3:
+		w.target = a - to.normalized() * 1.1
+	else:
+		w.target = null
+		w.face(to)
+	return true
+
+
+## The hands held: a short glowing line between each pair in a chain.
+var _chain_lines: Array = []
+
+func _draw_chains(z: Dictionary) -> void:
+	var pairs: Array = []
+	for ch in z.world.get("chains", []):
+		for i in range(1, ch.size()):
+			var a = _node_of(ch[i - 1])
+			var b = _node_of(ch[i])
+			if a is Node3D and b is Node3D and z.creatures.has(ch[i - 1]) and z.creatures.has(ch[i]):
+				pairs.append([a, b])
+	while _chain_lines.size() < pairs.size():
+		var m := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.035
+		cyl.bottom_radius = 0.035
+		cyl.height = 1.0
+		m.mesh = cyl
+		m.material_override = glow(Color("ffd27a"), 1.6)
+		add_child(m)
+		_chain_lines.append(m)
+	for i in _chain_lines.size():
+		var m: MeshInstance3D = _chain_lines[i]
+		m.visible = i < pairs.size()
+		if not m.visible:
+			continue
+		var p: Vector3 = pairs[i][0].global_position + Vector3(0, 0.55, 0)
+		var q: Vector3 = pairs[i][1].global_position + Vector3(0, 0.55, 0)
+		var d := q - p
+		if d.length() < 0.05:
+			m.visible = false
+			continue
+		m.global_position = (p + q) / 2.0
+		m.scale = Vector3(1, d.length(), 1)
+		m.look_at(q, Vector3.UP if absf(d.normalized().y) < 0.99 else Vector3.RIGHT)
+		m.rotate_object_local(Vector3.RIGHT, PI / 2.0)
 
 
 ## Another player's Quester: shown where their console says it is.
@@ -722,11 +781,6 @@ func _on_events(evs: Array) -> void:
 					_switch()
 			"revived", "status", "recovered", "purse", "powUp", "lostItem":
 				refresh = true
-			"hungry":
-				refresh = true
-				if Game.mine.has(e.id):
-					hud.banner("%s is starving! Eat something." % z.creatures[e.id].name if e.starving
-						else "%s is getting hungry." % z.creatures[e.id].name, UiKit.BAD)
 			"floorClock":
 				hud.banner(e.text, UiKit.BAD)
 				hud.log_line("[color=#e07a5f]%s Don't linger.[/color]" % e.text)
@@ -742,6 +796,14 @@ func _on_events(evs: Array) -> void:
 				refresh = true
 				if e.owner == Game.client.name:
 					hud.banner("Rested", Color("7cc47f"))
+			"linkOffer":
+				if Game.client.name == e.owner:
+					hud.toast("%s holds out a hand. Open their ring to take it." % z.creatures[e.id].name)
+			"linked", "unlinked", "rank":
+				_refresh_ui()
+			"linkCost":
+				if Game.mine.has(e.id):
+					_float_text(e.id, "-%d POW" % int(e.pow), Color("7fb2ff"))
 			"hired", "dismissed":
 				refresh = true
 			"dialogue":
@@ -904,6 +966,11 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			return "[color=#e07a5f]%s goes down![/color]" % n.call(e.id)
 		"revived":
 			return "%s is back on their feet." % n.call(e.id)
+		"linked":
+			var names: Array = e.chain.filter(func(id): return z.creatures.has(id)).map(func(id): return z.creatures[id].name)
+			return "%s hold hands." % " and ".join(names)
+		"unlinked":
+			return "%s lets go." % n.call(e.id)
 		"hired":
 			return "%s joins the party." % e.name
 		"dismissed":
@@ -969,8 +1036,7 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 func _refresh_ui() -> void:
 	if not Game.zone.is_empty():
 		var z: Dictionary = Game.zone
-		hud.refresh_party({"order": Game.mine.filter(func(id): return z.creatures.has(id)), "creatures": z.creatures,
-			"dungeon": z.def.get("dungeon", false)}, controlled, Game.story)
+		hud.refresh_party({"order": Game.mine.filter(func(id): return z.creatures.has(id)), "creatures": z.creatures}, controlled, Game.story)
 
 
 func _update_prompt(z: Dictionary, me: Dictionary) -> void:
@@ -985,6 +1051,8 @@ func _update_prompt(z: Dictionary, me: Dictionary) -> void:
 		text = "Guard when the ring at your feet turns gold!" + ("  It's a heavy blow!" if heavy else "")
 	elif Zone.bound(me):
 		text = "Choose from the ring: turn it, and confirm (E) or tap."
+	elif Zone._ahead(z, me) != null:
+		text = "Holding hands: %s leads. Let go from your ring (R) to walk alone." % Zone._ahead(z, me).name
 	else:
 		var t := commands.target()
 		if not t.is_empty():
@@ -1346,6 +1414,13 @@ func _autoplay(delta: float, z: Dictionary, me: Dictionary) -> void:
 		return
 	if not walkers.has(controlled):
 		return
+	# Hold hands with the companion once it's hired (it trails behind).
+	for id in Game.mine:
+		var q = z.creatures.get(id)
+		if q != null and id != controlled and q.state != "downed" and not Zone.bound(me) \
+				and WorldState.chain_of(z.world, controlled).is_empty() and me.pos.distance_to(q.pos) < WorldDef.LINK_RANGE:
+			Game.request(controlled, {"type": "link", "target": id})
+			break
 	var w: Walker = walkers[controlled]
 	# Fight whatever is fighting us.
 	var foe = Zone._nearest(me.pos, Zone.hostiles(z))

@@ -1,8 +1,8 @@
 class_name DungeonTests
 extends RefCounted
 ## Headless checks for the Mystery Dungeon prototype (docs/HYBRID_STUDY.md):
-## generated floors under Homeland's rules, POW as the belly, the floor
-## clock, and the faint-and-rescue loop.
+## generated floors under Homeland's rules, POW that doesn't come back
+## underground, the floor clock, and the faint-and-rescue loop.
 
 var _check: Callable
 
@@ -13,7 +13,7 @@ func run(check: Callable) -> void:
 	_the_cave_joins_the_world()
 	_walls_stop_monsters()
 	_a_cache_is_used_up()
-	_walking_underground_costs_pow()
+	_pow_does_not_come_back_underground()
 	_lingering_brings_the_clock()
 	_coin_found_below_is_carried()
 	_a_faint_below_leaves_a_pack()
@@ -180,45 +180,27 @@ func _no_monsters(z: Dictionary) -> void:
 			z.creatures.erase(id)
 
 
-func _walking_underground_costs_pow() -> void:
+func _pow_does_not_come_back_underground() -> void:
 	var v := _world()
 	var z := _open(v, "town", 1)
 	var f: Dictionary = z.creatures.f
-	var before: int = f.pow
-	_walk(z, "f", 30)
-	_check.call(int(f.pow) == before, "walking in the open costs nothing")
+	f.pow = 3
+	for i in WorldDef.POW_REGEN_EVERY * 2 + 1:
+		Zone.tick(z)
+	_check.call(int(f.pow) > 3, "above ground, POW comes back by itself")
 	z = _open(v, "cave1", 1)
 	_no_monsters(z)
 	f = z.creatures.f
-	before = f.pow
-	_walk(z, "f", int(Zone.BELLY_STEP / 2.0))
-	_check.call(int(f.pow) == before - 1, "underground, every %d units walked costs 1 POW" % int(Zone.BELLY_STEP))
 	f.pow = 3
-	for i in 300:
+	for i in WorldDef.POW_REGEN_EVERY * 3:
 		Zone.tick(z)
-	_check.call(int(f.pow) == 3, "and POW doesn't come back by itself down there")
-	var ev := _walk(z, "f", int(Zone.BELLY_STEP / 2.0) * 3)
-	_check.call(int(f.pow) == 0 and _has(ev, "hungry", {"id": "f", "starving": true}), "run out and you're told you're starving")
+	_check.call(int(f.pow) == 3, "underground it doesn't: what you bring down is what you have")
 	var hp: int = f.hp
-	ev = _walk(z, "f", int(Zone.BELLY_STEP / 2.0))
-	_check.call(int(f.hp) == hp - Zone.STARVE_DMG and _has(ev, "hit", {"by": "hunger"}), "then walking costs Life")
-	f.hp = 1
-	f.state = "idle"  # the last pang's flinch is over
-	ev = _walk(z, "f", int(Zone.BELLY_STEP / 2.0))
-	_check.call(f.state == "downed", "and you can starve")
-	f.state = "idle"
-	f.hp = 20
-	z.creatures.f.sheet.bag.append("bread")
+	_walk(z, "f", 60)
+	_check.call(int(f.pow) == 3 and int(f.hp) == hp, "and walking costs nothing (no hunger)")
+	f.sheet.bag.append("bread")
 	Zone.request(z, "f", {"type": "use_item", "item": "bread", "target": "f"})
-	_check.call(int(f.pow) == mini(20, int(f.powMax)), "trail bread fills you back up")
-	var bound_pow: int = f.pow
-	var m := Zone._monster("x", "minion", f.pos)
-	m.mode = "fight"
-	z.creatures.x = m
-	f.foe = "x"
-	_walk(z, "f", 12, 0.1)
-	f.foe = ""
-	_check.call(int(f.pow) == bound_pow, "shuffling in a fight costs nothing")
+	_check.call(int(f.pow) == mini(23, int(f.powMax)), "supplies you packed restore it")
 
 
 func _lingering_brings_the_clock() -> void:
@@ -285,9 +267,12 @@ func _a_faint_below_leaves_a_pack() -> void:
 	v.accounts.host.dive = 9
 	var bol := WorldState.bol(v, "host")
 	var fell_at: Vector2 = z.creatures.s.pos
+	var foe := Zone._monster("x", "minion", f.pos + Vector2(4, 0))
+	foe.state = "gone"  # out of the fight, so the wipe is the only thing that happens
+	z.creatures.x = foe
 	for id in Zone.mine(z, "host"):
 		z.creatures[id].hp = 3
-		Zone._damage(z, z.creatures[id], 5, "hunger")
+		Zone._damage(z, z.creatures[id], 5, "x")
 	var ev := Zone.tick(z)
 	_check.call(_has(ev, "wiped") and _has(ev, "travel", {"to": "town"}), "a wipe underground still sends you home")
 	_check.call(WorldState.bol(v, "host") == bol, "but your banked coin is safe")
@@ -299,7 +284,7 @@ func _a_faint_below_leaves_a_pack() -> void:
 	var pack = z.creatures.get("pack%d" % int(r.get("id", 0)))
 	_check.call(pack != null and pack.pos.distance_to(fell_at) < 2.0, "the pack lies where you fell")
 	var w: Dictionary = ev.filter(func(e): return e.t == "wiped")[0]
-	_check.call(w.recap.any(func(l): return "Hunger hit" in l) and w.recap.any(func(l): return "fell" in l), "and you're told what happened")
+	_check.call(w.recap.any(func(l): return "Small Skeleton hit" in l) and w.recap.any(func(l): return "fell" in l), "and you're told what happened")
 	_check.call(WorldState.rescue_lines(v).size() == 1, "the notice board posts the request")
 
 

@@ -37,7 +37,7 @@ The Mystery Dungeon hybrid is being prototyped on this foundation (see
 docs/HYBRID_STUDY.md §3 and §7). **The rules are the same everywhere.**
 Caves differ only as places:
 - generated floors (`core/floor_gen.gd`) and stairs;
-- POW that walking spends and nothing restores;
+- POW that doesn't regenerate underground;
 - a floor clock;
 - a faint that leaves your pack for a rescue.
 

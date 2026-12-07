@@ -40,11 +40,8 @@ const ITEM_TICKS := 18
 const GIVE_RANGE := 3.0
 ## Dungeon floors (docs/HYBRID_STUDY.md) keep Homeland's rules: the same
 ## walking and fighting as everywhere. What changes is the place. POW doesn't
-## come back underground and walking spends it (the belly): every BELLY_STEP
-## units walked costs 1 POW, and with none left it costs Life. Linger on a
-## floor and its clock brings more monsters.
-const BELLY_STEP := 12.0
-const STARVE_DMG := 2
+## come back underground (what you bring down is what you have), and if you
+## linger on a floor its clock brings more monsters.
 ## Homeland's response curve: Speed difference -> chance the monster sits out.
 const REPLY_XS := [-4.0, -0.7, 0.7, 3.5]
 const REPLY_YS := [0.4, 0.69, 0.71, 0.95]
@@ -205,7 +202,8 @@ static func _quester_from_sheet(s: Dictionary) -> Dictionary:
 		"pos": Vector2.ZERO, "facing": Vector2(0, -1),
 		"speed": float(Growth.class_def(s).move),
 		"state": "idle", "t": 0, "act": {}, "status": s.get("status", {}).duplicate(),
-		"foe": "", "unbind": 0, "steady": false, "parry": "", "owner": "", "belly": 0.0,
+		"foe": "", "unbind": 0, "steady": false, "parry": "", "owner": "",
+		"rank": 0, "lent": [], "offer": "", "offer_until": 0,
 	}
 	Items.bag(c.sheet)
 	Items.gear(c.sheet)
@@ -223,8 +221,9 @@ static func derive(c: Dictionary) -> void:
 	var st := Growth.stats(s)
 	var old_max: int = int(c.get("hpMax", 0))
 	var old_pow: int = int(c.get("powMax", 0))
-	c.hpMax = int(st.life) + int(Items.bonus(s, "life"))
-	c.powMax = int(st.pow) + int(Items.bonus(s, "pow"))
+	var rank := int(c.get("rank", 0))
+	c.hpMax = int(round((int(st.life) + int(Items.bonus(s, "life"))) * (1.0 + WorldDef.CHAIN_LIFE * pow(rank, 0.6))))
+	c.powMax = int(round((int(st.pow) + int(Items.bonus(s, "pow"))) * (1.0 + WorldDef.CHAIN_POW * rank)))
 	c.power = int(st.power) + int(Items.bonus(s, "power"))
 	c.wisdom = int(st.wisdom) + int(Items.bonus(s, "wisdom"))
 	c.spd = int(st.speed) + int(Items.bonus(s, "speed"))
@@ -232,6 +231,9 @@ static func derive(c: Dictionary) -> void:
 	c.dmg = [maxi(1, int(round(c.power * 0.7))), maxi(2, int(round(c.power * 0.9)))]
 	c.level = Growth.level(s)
 	c.techs = Growth.techniques(s)
+	for t in c.get("lent", []):
+		if not c.techs.has(t):
+			c.techs.append(t)
 	if old_max > 0 and c.has("hp"):
 		c.hp = clampi(int(c.hp) + maxi(0, int(c.hpMax) - old_max), 1 if c.state != "downed" else 0, int(c.hpMax))
 	if old_pow > 0 and c.has("pow"):
@@ -413,19 +415,21 @@ static func request(z: Dictionary, id: String, req: Dictionary) -> Array:
 		"move":
 			# Homeland trusts the console with its own position. Bound
 			# characters may only shuffle within the fight.
-			if c.state in ["downed", "act", "brace", "hurt"] or held(c):
+			var towed: bool = c.state == "downed" and _ahead(z, c) != null
+			if (c.state in ["downed", "act", "brace", "hurt"] or held(c)) and not towed:
 				return []
 			var p := Vector2(req.x, req.z)
 			if bound(c) and p.distance_to(z.creatures[c.foe].pos) > BIND_RANGE:
 				return []
-			var walked: float = c.pos.distance_to(p)
+			var ahead = _ahead(z, c)
+			if ahead != null and not bound(c) and not bound(ahead) \
+					and p.distance_to(ahead.pos) > WorldDef.LINK_FOLLOW and p.distance_to(ahead.pos) > c.pos.distance_to(ahead.pos):
+				return []  # holding hands: you can't pull away from the one ahead
 			c.pos = p
 			if req.has("fx"):
 				var f := Vector2(req.fx, req.fz)
 				if f.length() > 0.01:
 					c.facing = f.normalized()
-			if dungeon(z) and not bound(c) and walked < 5.0:
-				return _hunger(z, c, walked)
 			return []
 		"attack":
 			return _attack(z, c)
@@ -439,6 +443,10 @@ static func request(z: Dictionary, id: String, req: Dictionary) -> Array:
 				_start_act(c, {"kind": "steady", "dur": STEADY_DUR})
 				return [{"t": "steady", "id": id}]
 			return []
+		"link":
+			return _link(z, c, String(req.get("target", "")))
+		"unlink":
+			return _unlink(z, c)
 		"flee":
 			if not can_act(c) or not bound(c):
 				return []
@@ -626,7 +634,13 @@ static func _attack(z: Dictionary, c: Dictionary) -> Array:
 	var target = _attack_target(z, c)
 	_start_act(c, {"kind": "attack", "dur": ATTACK_DUR, "hits": [ATTACK_HIT], "scale": 1.0,
 		"target": target.id if target != null else ""})
-	return [{"t": "swing", "id": c.id, "hits": [ATTACK_HIT]}]
+	var events: Array = [{"t": "swing", "id": c.id, "hits": [ATTACK_HIT]}]
+	# Holding hands, a swing drains POW; with too little left it's free.
+	var cost := link_cost(c)
+	if cost > 0 and int(c.pow) >= cost:
+		c.pow = int(c.pow) - cost
+		events.append({"t": "linkCost", "id": c.id, "pow": cost})
+	return events
 
 
 ## A technique, paid for in POW. Support techniques pick the ally that needs
@@ -708,7 +722,10 @@ static func _interact(z: Dictionary, c: Dictionary, target_id: String) -> Array:
 				"rescue":
 					return _pick_up_pack(z, c, target)
 				"warp":
-					return _leave(z, c.owner, t.to, _v2(t.arrive), "lamp")
+					var out: Array = []
+					for o in _chain_owners(z, c):
+						out.append_array(_leave(z, o, t.to, _v2(t.arrive), "lamp"))
+					return out
 				"loot":
 					var events: Array = [{"t": "looted", "id": c.id, "thing": target_id}]
 					for item in t.items:
@@ -856,6 +873,7 @@ static func _hire(z: Dictionary, c: Dictionary, cls: String) -> Array:
 static func _dismiss(z: Dictionary, c: Dictionary) -> Array:
 	if not String(c.id).get_file().begins_with("hire") or bound(c):
 		return [_no("%s can't leave now." % c.name)]
+	WorldState.unlink(z.world, c.id)
 	z.creatures.erase(c.id)
 	z.order.erase(c.id)
 	return [{"t": "dismissed", "owner": c.owner, "id": c.id, "name": c.name}]
@@ -925,7 +943,10 @@ static func _travel(z: Dictionary, c: Dictionary) -> Array:
 	var events: Array = []
 	if dungeon(z) and not WorldDef.MAPS[e.to].has("gen"):
 		events.append_array(WorldState.bank(z.world, c.owner))  # out alive
-	events.append_array(_leave(z, c.owner, e.to, arrive, "stairs" if e.get("stairs", false) else "walk"))
+	for o in _chain_owners(z, c):
+		if dungeon(z) and not WorldDef.MAPS[e.to].has("gen") and o != c.owner:
+			events.append_array(WorldState.bank(z.world, o))
+		events.append_array(_leave(z, o, e.to, arrive, "stairs" if e.get("stairs", false) else "walk"))
 	return events
 
 
@@ -946,7 +967,7 @@ static func _leave(z: Dictionary, owner: String, to: String, arrive: Variant, ho
 static func _add_status(z: Dictionary, c: Dictionary, status: String) -> Array:
 	if not c.has("status") or c.state in ["downed", "gone"]:
 		return []
-	if c.kind == "quester" and Items.wards(c.sheet).has(status):
+	if c.kind == "quester" and chain_wards(z, c).has(status):
 		return [{"t": "warded", "id": c.id, "status": status}]
 	var fresh: bool = not c.status.has(status)
 	c.status[status] = int(WorldDef.STATUSES[status].dur)
@@ -1004,6 +1025,7 @@ static func tick(z: Dictionary) -> Array:
 						if q.pos.distance_to(c.pos) <= SEEN_RANGE:
 							events.append_array(WorldState.set_flag(z.world, c.thing.seen))
 							break
+	events.append_array(_restack(z))
 	if dungeon(z) and not z.order.is_empty():
 		events.append_array(_clock(z))
 	if not z.order.is_empty() and standing_party(z).is_empty():
@@ -1216,7 +1238,7 @@ static func _damage(z: Dictionary, c: Dictionary, amount: int, by: String, crit 
 		events.append_array(_cure(c, "sleep"))
 	match c.kind:
 		"quester":
-			var by_name: String = "Hunger" if by == "hunger" else (z.creatures[by].name if z.creatures.has(by) else "Something")
+			var by_name: String = z.creatures[by].name if z.creatures.has(by) else "Something"
 			z.recap.append("%s hit %s for %d%s." % [by_name, c.name, amount, " (guarded)" if guarded else ""])
 			if c.hp <= 0:
 				z.recap.append("%s fell." % c.name)
@@ -1418,21 +1440,6 @@ static func _tick_monster(z: Dictionary, m: Dictionary) -> Array:
 
 
 # ---------------------------------------------------------------- dungeon floors
-
-## The belly: walking underground costs POW, and with none left it costs Life.
-static func _hunger(z: Dictionary, q: Dictionary, dist: float) -> Array:
-	var events: Array = []
-	q.belly = float(q.get("belly", 0.0)) + dist
-	while float(q.belly) >= BELLY_STEP:
-		q.belly = float(q.belly) - BELLY_STEP
-		if int(q.pow) > 0:
-			q.pow = int(q.pow) - 1
-			if int(q.pow) == int(q.powMax) / 4 or int(q.pow) == 0:
-				events.append({"t": "hungry", "id": q.id, "pow": q.pow, "starving": int(q.pow) == 0})
-		elif q.state != "downed":
-			events.append_array(_damage(z, q, STARVE_DMG, "hunger"))
-	return events
-
 
 ## The floor clock: linger past `warn` seconds and more of the floor's
 ## monsters come looking, every `every` seconds, from wherever is farthest
@@ -1720,3 +1727,118 @@ static func sheets(z: Dictionary, owner: String) -> Array:
 		s.status = c.status.duplicate()
 		out.append(s)
 	return out
+
+
+# ---------------------------------------------------------------- hand-holding
+
+## The POW a plain attack costs while holding hands (0 when not).
+static func link_cost(c: Dictionary) -> int:
+	var rank := int(c.get("rank", 0))
+	if rank <= 0:
+		return 0
+	return maxi(1, int(int(c.get("level", 1)) * (0.2 + 0.05 * rank)))
+
+
+## This character's chain, as the members here in this zone (head first).
+static func chain_here(z: Dictionary, c: Dictionary) -> Array:
+	var out: Array = []
+	for id in WorldState.chain_of(z.world, c.id):
+		if z.creatures.has(id) and z.creatures[id].kind == "quester":
+			out.append(z.creatures[id])
+	return out
+
+
+## The one ahead of this character in its chain, if they're here.
+static func _ahead(z: Dictionary, c: Dictionary) -> Variant:
+	var ch := chain_here(z, c)
+	var i := ch.find(c)
+	return ch[i - 1] if i > 0 else null
+
+
+## Everyone whose characters go along when this one travels: its owner
+## first, then the owners of anyone it holds hands with here.
+static func _chain_owners(z: Dictionary, c: Dictionary) -> Array:
+	var out: Array = [c.owner]
+	for m in chain_here(z, c):
+		if not out.has(m.owner):
+			out.append(m.owner)
+	return out
+
+
+## The statuses a chain keeps off: any member's wards protect them all.
+static func chain_wards(z: Dictionary, c: Dictionary) -> Array:
+	var out: Array = Items.wards(c.sheet)
+	for m in chain_here(z, c):
+		if m != c:
+			out.append_array(Items.wards(m.sheet))
+	return out
+
+
+## Reaching out to someone. Your own characters take your hand at once;
+## another player's must take it back (reach out to whoever offered).
+static func _link(z: Dictionary, c: Dictionary, target_id: String) -> Array:
+	var t = z.creatures.get(target_id)
+	if t == null or t.kind != "quester" or t == c:
+		return []
+	if c.state == "downed" or t.state == "downed" or bound(c) or bound(t):
+		return [_no("Not now.")]
+	if c.pos.distance_to(t.pos) > WorldDef.LINK_RANGE:
+		return [_no("Too far away.")]
+	var ch := WorldState.chain_of(z.world, c.id)
+	if not ch.is_empty() and ch.has(t.id):
+		return [_no("You're already holding hands.")]
+	var taking: bool = t.get("offer", "") == c.id and int(t.get("offer_until", 0)) >= int(z.tick)
+	if t.owner != c.owner and not taking:
+		c.offer = t.id
+		c.offer_until = int(z.tick) + WorldDef.OFFER_TICKS
+		return [{"t": "linkOffer", "id": c.id, "to": t.id, "owner": t.owner}]
+	# Who leads: whoever held out the hand; otherwise a newcomer joins the
+	# end of a chain, and between two on their own, whoever reached out.
+	var ok: bool
+	if taking or (ch.is_empty() and not WorldState.chain_of(z.world, t.id).is_empty()):
+		ok = WorldState.link(z.world, c.id, t.id)
+	else:
+		ok = WorldState.link(z.world, t.id, c.id)
+	if not ok:
+		return [_no("That's as long as a chain can get.")]
+	t.offer = ""
+	c.offer = ""
+	return [{"t": "linked", "id": c.id, "to": t.id, "chain": WorldState.chain_of(z.world, c.id).duplicate()}] + _restack(z)
+
+
+static func _unlink(z: Dictionary, c: Dictionary) -> Array:
+	c.offer = ""
+	if not WorldState.unlink(z.world, c.id):
+		return []
+	return [{"t": "unlinked", "id": c.id}] + _restack(z)
+
+
+## Works out every character's rank (how many others hold hands with it
+## here, fallen ones not counting) and what its chain lends it. Life and
+## POW keep their share of the new maximums, as Homeland's do.
+static func _restack(z: Dictionary) -> Array:
+	var events: Array = []
+	for id in z.order:
+		var c: Dictionary = z.creatures[id]
+		var ch := chain_here(z, c)
+		var rank := 0
+		var lent: Array = []
+		if c.state != "downed":
+			for m in ch:
+				if m != c and m.state != "downed":
+					rank += 1
+					var t: String = WorldDef.CLASSES.get(m.sheet.get("class", ""), {}).get("lends", "")
+					if t != "" and not lent.has(t):
+						lent.append(t)
+		if rank == int(c.rank) and lent == c.lent:
+			continue
+		var life := float(c.hp) / maxf(1.0, float(c.hpMax))
+		var power := float(c.pow) / maxf(1.0, float(c.powMax))
+		c.rank = rank
+		c.lent = lent
+		var hp_was := int(c.hp)
+		derive(c)
+		c.pow = clampi(int(round(power * c.powMax)), 0, int(c.powMax))
+		c.hp = 0 if hp_was <= 0 else clampi(int(round(life * c.hpMax)), 1, int(c.hpMax))
+		events.append({"t": "rank", "id": id, "rank": rank, "hpMax": c.hpMax, "powMax": c.powMax})
+	return events

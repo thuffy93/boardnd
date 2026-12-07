@@ -37,6 +37,7 @@ func run(check: Callable) -> void:
 	NetTests.new().run(check)
 	EngineTests.new().run(check)
 	DungeonTests.new().run(check)
+	ChainTests.new().run(check)
 
 
 ## A test party: a fighter, a scout and a mage, at `level`.
