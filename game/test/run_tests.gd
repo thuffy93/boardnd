@@ -12,6 +12,7 @@ var _failed := 0
 func _init() -> void:
 	_unit_tests()
 	ZoneTests.new().run(_check)
+	WebTests.new().run(_check)
 	print("\n%d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -30,11 +31,6 @@ func _unit_tests() -> void:
 	_check(Rng.next_u32(r) == 2693262067, "mulberry32(1) first value")
 	_check(Rng.imul(0xFFFFFFFF, 0xFFFFFFFF) == 1, "imul wraps")
 	for id in WorldDef.CLASSES:
-		var c: Dictionary = WorldDef.CLASSES[id]
-		for k in Growth.STATS:
-			_check(c.base.has(k) and c.rate.has(k), "%s has a base and a growth rate for %s" % [id, k])
-		for t in c.techniques:
-			_check(WorldDef.TECHNIQUES.has(t), "%s's technique %s exists" % [id, t])
+		_check(float(WorldDef.CLASSES[id].get("move", 0.0)) > 0.0, "%s walks" % id)
 	for id in WorldDef.MONSTERS:
-		for mv in WorldDef.MONSTERS[id].moves.values():
-			_check(not mv.has("status") or WorldDef.STATUSES.has(mv.status), "%s's moves inflict known statuses" % id)
+		_check(WorldDef.MONSTERS[id].has("bonk_anim"), "%s knows how to bonk" % id)

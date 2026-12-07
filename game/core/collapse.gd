@@ -140,7 +140,7 @@ static func _falls(z: Dictionary) -> Array:
 					events.append({"t": "vanish", "id": c.id, "kind": "fell"})
 					if to != "":
 						var t: Dictionary = c.thing.duplicate(true)
-						t.fell = int(t.get("fell", 0)) + 1
+						Loot.fell(t)
 						_queue(z.world, to, {"kind": "junk", "thing": t})
 	if owners.is_empty():
 		return events

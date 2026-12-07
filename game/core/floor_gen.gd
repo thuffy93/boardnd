@@ -90,16 +90,15 @@ static func generate(id: String, spec: Dictionary, seed: int) -> Dictionary:
 			"action": "loot", "items": items, "prompt": "Open the cache", "look": "cache"})
 	if g.has("junk"):
 		# Junk everywhere but the start room: rarer finds lie deeper in.
-		var picks: Array = []
-		for j in WorldDef.JUNK:
-			picks.append([j, int(j[3])])
 		for i in int(g.junk.count):
 			var room: Rect2i = rooms[1 + Rng.next_int(rng, rooms.size() - 1)]
 			var cell := room.position + Vector2i(Rng.next_int(rng, room.size.x), Rng.next_int(rng, room.size.y))
-			var j: Array = Rng.pick_weighted(rng, picks)
-			var value := maxi(1, int(round(float(j[2]) * float(g.junk.get("mult", 1.0)))))
-			def.things.append({"id": "junk%d" % i, "kind": "junk", "name": j[0], "model": j[1], "value": value,
-				"pos": _arr(_pos(def, cell))})
+			var t := Loot.roll(rng, int(g.junk.get("luck", 0)), float(g.junk.get("mult", 1.0)))
+			t.id = "junk%d" % i
+			t.kind = "junk"
+			t.name = Loot.title(t)
+			t.pos = _arr(_pos(def, cell))
+			def.things.append(t)
 	if not rest.is_empty() and g.has("house"):
 		var r: Rect2i = rooms[rest.pop_front()]
 		def.spawns.append({"at": _arr(_pos(def, _mid(r))), "table": g.house, "house": true})

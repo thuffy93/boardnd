@@ -1,0 +1,13 @@
+# Serves the web build and proxies the game's WebSocket, with automatic
+# HTTPS (docs/WEB.md). Set PIT_DOMAIN, e.g. PIT_DOMAIN=pit.example.com.
+{$PIT_DOMAIN} {
+	encode zstd gzip
+	# The browser joins wss://<domain>/ws (Game.ws_url with no address).
+	handle /ws* {
+		reverse_proxy game:9003
+	}
+	handle {
+		root * /srv/web
+		file_server
+	}
+}

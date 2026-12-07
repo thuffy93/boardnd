@@ -19,6 +19,7 @@ func run(check: Callable) -> void:
 	_empty_zones_sleep_then_go()
 	_round_robin_budget()
 	_save_and_continue()
+	_a_server_god_is_a_player()
 
 
 ## A tiny network: one host, any number of clients, messages delivered.
@@ -263,3 +264,42 @@ func _save_and_continue() -> void:
 	var a2 := net2.join(1, "host", [])
 	_check.call(a2.mine == ["f", "s", "m"] and a2.zone.creatures.f.pos.distance_to(Vector2(4, 2)) < 0.01, "a returning player needs to bring nothing")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## A dedicated server's God is a player in the God seat: one at a time,
+## sees the floor it watches, casts through the host, and frees the seat
+## when it leaves.
+func _a_server_god_is_a_player() -> void:
+	var net := Net.new()
+	var g := net.join(2, "wren", _guest("Wren"))
+	var p := net.join(3, "kai", _guest("Kai"))
+	g.god_do("claim")
+	p.god_do("claim")
+	net.pump()
+	_check.call(g.god and not p.god, "the first to claim the seat is God")
+	_check.call(_has(net.heard[3], "godRole", {"role": false, "why": "Someone else is God here."}), "the second is told why not")
+	net.host._leave_zone(3)
+	net.host._enter_zone(3, "cave1", null, "")
+	net.pump()
+	g.god_do("watch", {"map": "cave1"})
+	net.steps(Host.GOD_VIEW_EVERY + 1)
+	_check.call(g.god_floors == ["cave1"] and g.god_view.get("map", "") == "cave1", "God sees the floor someone's on")
+	_check.call(g.god_view.players.any(func(q): return q.name == "Kai") and not g.god_view.grid.is_empty(), "with its layout and players")
+	_check.call(p.god_view.is_empty(), "nobody else gets God's view")
+	God._set_chaos(net.host.world, 50)
+	var kai: Dictionary = net.host.zones.cave1.creatures[p.mine[0]]
+	g.god_do("cast", {"map": "cave1", "id": "bait", "x": kai.pos.x + 2.0, "z": kai.pos.y})
+	net.pump()
+	_check.call(_has(net.heard[2], "godRole", {"cast": "bait", "why": ""}) and God.chaos(net.host.world) == 50 - int(WorldDef.MIRACLES.bait.cost), "God casts through the host")
+	p.god_do("cast", {"map": "cave1", "id": "wake"})
+	net.pump()
+	_check.call(God.chaos(net.host.world) == 50 - int(WorldDef.MIRACLES.bait.cost), "a player not in the seat can't")
+	net.host.disconnect_client(2)
+	p.god_do("claim")
+	net.pump()
+	_check.call(p.god, "the seat frees up when God leaves")
+	net.host.god_name = "wren"
+	net.host.god_cid = -1
+	p.god_do("claim")
+	net.pump()
+	_check.call(not p.god, "a server can name its God (--god)")

@@ -13,11 +13,7 @@ func run(check: Callable) -> void:
 	_scenes_skip_but_the_story_happens()
 	_scenes_time_out()
 	_bags_and_gear()
-	_gear_changes_how_you_play()
-	_items_in_and_out_of_a_fight()
 	_giving_selling_and_loot()
-	_growth_tables()
-	_exp_from_foes_and_incidents()
 	_travel_holds_the_new_places_news()
 	_key_repeat()
 	_menu_stack()
@@ -131,59 +127,15 @@ func _bags_and_gear() -> void:
 	_check.call(not Items.unequip(s, "weapon"), "you can't take something off into a full bag")
 
 
-func _gear_changes_how_you_play() -> void:
-	var v := _world()
-	var z := _open(v, "hills")
-	var b: Dictionary = z.creatures.f
-	var hp0: int = b.hpMax
-	Items.add(b.sheet, "lifestone")
-	Zone.request(z, "f", {"type": "equip", "item": "lifestone"})
-	_check.call(int(b.hpMax) == hp0 + 15 and int(b.hp) == int(b.hpMax), "a life stone adds max Life, and Life with it")
-	var w0 := Zone.parry_window(b)
-	Items.add(b.sheet, "buckler")
-	Zone.request(z, "f", {"type": "equip", "item": "buckler"})
-	_check.call(Zone.parry_window(b) == w0 * 2, "a buckler doubles the parry window (%d -> %d)" % [w0, Zone.parry_window(b)])
-	var spd0: int = b.spd
-	Items.add(b.sheet, "swiftcharm")
-	Zone.request(z, "f", {"type": "equip", "item": "swiftcharm"})
-	_check.call(int(b.spd) == spd0 + 3, "a swift charm adds Speed")
-	var m: Dictionary = z.creatures.m
-	var wis0: int = m.wisdom
-	Items.add(m.sheet, "wand")
-	Zone.request(z, "m", {"type": "equip", "item": "wand"})
-	_check.call(int(m.wisdom) == wis0 + 4, "a wand adds Wisdom")
-
-
-func _items_in_and_out_of_a_fight() -> void:
-	var v := _world()
-	var z := _open(v, "hills")
-	var b: Dictionary = z.creatures.f
-	b.hp = 5
-	Items.add(b.sheet, "salve")
-	var ev := Zone.request(z, "f", {"type": "use_item", "item": "salve"})
-	_check.call(_has(ev, "healed", {"id": "f", "amount": 30}) and not _bag(z, "f").has("salve"), "a salve heals at once out of a fight, and is used up")
-	b.pow = 0
-	Items.add(b.sheet, "tonic")
-	ev = Zone.request(z, "f", {"type": "use_item", "item": "tonic"})
-	_check.call(_has(ev, "powUp") and int(b.pow) == mini(12, int(b.powMax)), "a tonic restores POW")
-
-
 func _giving_selling_and_loot() -> void:
 	var v := _world()
 	var z := _open(v, "marsh")
 	var b: Dictionary = z.creatures.f
 	Items.add(b.sheet, "moonstone")
-	_check.call(_has(Zone.request(z, "f", {"type": "drop", "item": "moonstone"}), "rejected"), "valuables can't be thrown away")
-	Items.add(b.sheet, "tonic")
-	z.creatures.s.pos = b.pos + Vector2(1, 0)
-	var ev := Zone.request(z, "f", {"type": "give", "item": "tonic", "to": "s"})
-	_check.call(_has(ev, "gave", {"to": "s"}) and _bag(z, "s").has("tonic"), "hand a tonic to a friend")
-	z.creatures.m.pos = b.pos + Vector2(9, 0)
-	_check.call(_has(Zone.request(z, "f", {"type": "give", "item": "moonstone", "to": "m"}), "rejected"), "but only to someone close")
 	var bol0 := WorldState.bol(v, "host")
 	b.pos = z.creatures.merchant.pos + Vector2(0, 1.2)
 	Zone.request(z, "f", {"type": "interact", "target": "merchant"})
-	ev = Zone.request(z, "f", {"type": "talk", "choice": "sell"})
+	var ev := Zone.request(z, "f", {"type": "talk", "choice": "sell"})
 	_check.call(WorldState.bol(v, "host") == bol0 + 20 and not _bag(z, "f").has("moonstone"), "the merchant buys valuables for their worth")
 	Zone.request(z, "f", {"type": "interact", "target": "merchant"})
 	ev = Zone.request(z, "f", {"type": "talk", "choice": "sell"})
@@ -199,52 +151,6 @@ func _giving_selling_and_loot() -> void:
 	fb.pos = full.creatures.cairn.pos + Vector2(0, 1.2)
 	ev = Zone.request(full, "f", {"type": "interact", "target": "cairn"})
 	_check.call(_has(ev, "bagFull"), "with every bag full, loot is left behind")
-
-
-# ---------------------------------------------------------------- growth
-
-func _growth_tables() -> void:
-	var s: Dictionary = ZoneTests.party()[0]
-	var ok := true
-	for lv in range(2, WorldDef.LEVEL_MAX + 1):
-		ok = ok and Growth.exp_for(s, lv) > Growth.exp_for(s, lv - 1)
-	_check.call(ok and Growth.exp_for(s, 1) == 0, "each level needs more Exp than the last")
-	var ev := Growth.add_exp(s, "f", Growth.exp_for(s, 3))
-	_check.call(Growth.level(s) == 3 and ev.filter(func(e): return e.t == "level").size() == 2, "enough Exp for two levels gives two level-ups")
-	_check.call(_has(ev, "level", {"level": 2}) and ev[1].gains.has("life"), "each says what it gained")
-	_check.call(_has(ev, "level", {"level": 3}) and ev[2].learned == ["Breaker"], "and what technique was learned")
-	ev = Growth.add_exp(s, "f", -Growth.exp_of(s))
-	_check.call(Growth.level(s) == 1 and _has(ev, "levelDown"), "Exp can be lost, and levels with it")
-	_check.call(Growth.share(100, 1) == 100 and Growth.share(100, 4) == 50, "Exp is split by the square root of the party")
-	var m: Dictionary = ZoneTests.party()[2]
-	_check.call(Growth.exp_for(m, 10) > Growth.exp_for(s, 10), "classes grow at their own pace")
-
-
-func _exp_from_foes_and_incidents() -> void:
-	var v := _world()
-	var z := _open(v, "hills")
-	var m: Dictionary = z.creatures.bones1
-	for id in z.order:
-		z.creatures[id].pos = m.pos + Vector2(0, 3)
-	var ev := Zone._damage(z, m, int(m.hp), "f")
-	var each := Growth.share(int(WorldDef.MONSTERS.skeleton.exp), 3)
-	_check.call(_has(ev, "flee") and _has(ev, "exp", {"id": "s", "amount": each}), "a beaten foe gives everyone near %d Exp" % each)
-	var lucky := _open(_world(), "hills")
-	for id in lucky.order:
-		lucky.creatures[id].pos = lucky.creatures.bones1.pos + Vector2(0, 3)
-	Items.add(lucky.creatures.s.sheet, "luckyknife")
-	Zone.request(lucky, "s", {"type": "equip", "item": "luckyknife"})
-	ev = Zone._damage(lucky, lucky.creatures.bones1, 999, "f")
-	_check.call(_has(ev, "exp", {"id": "s", "amount": int(round(each * 1.5))}), "the lucky knife earns half again")
-	# Hanging the lantern back finishes the graves: Exp to the party that did it.
-	WorldState.set_flag(v, "hasLantern")
-	var b: Dictionary = z.creatures.f
-	b.pos = z.creatures.tomb.pos + Vector2(1.2, 0)
-	b.foe = ""
-	b.state = "idle"
-	Zone.request(z, "f", {"type": "interact", "target": "tomb"})
-	ev = _ticks(z, Zone.USE_TICKS + 1)
-	_check.call(_has(ev, "incident", {"state": "done"}) and _has(ev, "exp", {"id": "m", "amount": WorldDef.INCIDENT_EXP}), "finishing an incident is worth Exp")
 
 
 # ---------------------------------------------------------------- client

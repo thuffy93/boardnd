@@ -164,7 +164,8 @@ static func add_bol(v: Dictionary, owner: String, amount: int) -> Array:
 
 
 ## Coin found in a dungeon is carried, not banked, until you walk out.
-static func add_carried(v: Dictionary, owner: String, amount: int, item := {}) -> Array:
+## `items`: the loot instance(s) picked up with it (a Dictionary or an Array).
+static func add_carried(v: Dictionary, owner: String, amount: int, items: Variant = []) -> Array:
 	var acct = v.accounts.get(owner)
 	if acct == null or amount == 0:
 		return []
@@ -172,8 +173,9 @@ static func add_carried(v: Dictionary, owner: String, amount: int, item := {}) -
 	# The haul: what you carry, piece by piece (each counts the floors it fell).
 	if not acct.has("haul"):
 		acct.haul = []
-	if not item.is_empty():
-		acct.haul.append(item)
+	if items is Dictionary:
+		items = [] if items.is_empty() else [items]
+	acct.haul.append_array(items)
 	var total := func() -> int:
 		var t := 0
 		for it in acct.haul:
@@ -218,13 +220,34 @@ static func add_trophies(v: Dictionary, owner: String, items: Array) -> void:
 		acct.trophies.pop_front()
 
 
+## Bonked: about half of what you carry spills. Whole pieces fall out, last
+## grabbed first; returns {amount, items} (amount alone if the haul is bare).
+static func spill(v: Dictionary, owner: String) -> Dictionary:
+	var acct = v.accounts.get(owner)
+	if acct == null:
+		return {"amount": 0, "items": []}
+	var want := int(int(acct.get("dive", 0)) * WorldDef.BONK_SPILL)
+	var haul: Array = acct.get("haul", [])
+	var out: Array = []
+	var amount := 0
+	while amount < want and not haul.is_empty():
+		var it: Dictionary = haul.pop_back()
+		out.append(it)
+		amount += int(it.value)
+	if out.is_empty():
+		amount = want
+	amount = mini(amount, int(acct.get("dive", 0)))
+	acct.dive = int(acct.get("dive", 0)) - amount
+	return {"amount": amount, "items": out}
+
+
 ## Falling a floor: everything you carry has fallen one more.
 static func fall_haul(v: Dictionary, owner: String) -> void:
 	var acct = v.accounts.get(owner)
 	if acct == null:
 		return
 	for it in acct.get("haul", []):
-		it.fell = int(it.get("fell", 0)) + 1
+		Loot.fell(it)
 	acct.dive_fell = int(acct.get("dive_fell", 0)) + 1
 
 

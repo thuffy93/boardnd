@@ -10,9 +10,6 @@ var _check: Callable
 func run(check: Callable) -> void:
 	_check = check
 	_your_own_join_at_once()
-	_rank_raises_the_maximums()
-	_a_linked_swing_costs_pow()
-	_chains_lend_and_share()
 	_trailing_the_one_ahead()
 	_the_fallen_are_towed_and_dont_count()
 	_another_player_takes_your_hand()
@@ -61,58 +58,6 @@ func _your_own_join_at_once() -> void:
 	_check.call(not _has(ev, "linked") and _has(ev, "rejected"), "you have to be close to reach")
 	ev = _join(z, "m", "s")
 	_check.call(WorldState.chain_of(v, "f") == ["f", "s", "m"] and z.creatures.f.rank == 2, "a third joins the end of the chain")
-
-
-func _rank_raises_the_maximums() -> void:
-	var v := _world(5)
-	var z := _open(v)
-	var f: Dictionary = z.creatures.f
-	var life0: int = f.hpMax
-	var pow0: int = f.powMax
-	f.hp = int(life0 / 2.0)
-	_join(z, "s", "f")
-	_check.call(f.hpMax > life0 and f.powMax > pow0, "holding hands raises max Life and POW (%d->%d, %d->%d)" % [life0, f.hpMax, pow0, f.powMax])
-	_check.call(absf(float(f.hp) / f.hpMax - 0.5) < 0.05, "and Life keeps its share of the new maximum")
-	var one: int = f.hpMax
-	_join(z, "m", "s")
-	_check.call(f.hpMax - one < one - life0, "each more hand adds a little less Life")
-	Zone.request(z, "s", {"type": "unlink"})
-	Zone.request(z, "m", {"type": "unlink"})
-	_check.call(f.hpMax == life0 and f.powMax == pow0 and f.rank == 0, "letting go brings them back down")
-
-
-func _a_linked_swing_costs_pow() -> void:
-	var v := _world(10)
-	var z := _open(v)
-	var f: Dictionary = z.creatures.f
-	_check.call(Zone.link_cost(f) == 0, "alone, swings are free")
-	_join(z, "s", "f")
-	var cost := Zone.link_cost(f)
-	_check.call(cost >= 1, "holding hands, a swing costs POW (%d)" % cost)
-	var before: int = f.pow
-	var ev := Zone.request(z, "f", {"type": "attack"})
-	_check.call(f.pow == before - cost and _has(ev, "linkCost", {"id": "f"}), "and it's paid when you swing")
-	Zone.tick(z)
-	f.state = "idle"
-	f.pow = 0
-	ev = Zone.request(z, "f", {"type": "attack"})
-	_check.call(_has(ev, "swing") and f.pow == 0, "with nothing left the swing still happens, free")
-
-
-func _chains_lend_and_share() -> void:
-	var v := _world()
-	var z := _open(v)
-	_check.call(not z.creatures.f.techs.has("heal"), "a fighter knows no heal")
-	_join(z, "m", "f")
-	_check.call(z.creatures.f.techs.has("heal") and z.creatures.m.techs.has(WorldDef.CLASSES.fighter.lends), "holding hands, each class lends its technique")
-	Items.add(z.creatures.m.sheet, "ward")
-	Zone.request(z, "m", {"type": "equip", "item": "ward"})
-	var warded: Array = Items.wards(z.creatures.m.sheet)
-	_check.call(not warded.is_empty(), "the mage wears a ward")
-	var ev := Zone._add_status(z, z.creatures.f, warded[0])
-	_check.call(_has(ev, "warded", {"id": "f"}), "and its ward keeps the whole chain safe")
-	Zone.request(z, "m", {"type": "unlink"})
-	_check.call(not z.creatures.f.techs.has("heal"), "let go, and the loan ends")
 
 
 func _trailing_the_one_ahead() -> void:

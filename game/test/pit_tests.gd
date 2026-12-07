@@ -26,6 +26,9 @@ func run(check: Callable) -> void:
 	_off_the_bottom_is_the_abyss()
 	_climbing_out_mid_collapse_banks()
 	_drama_pays_more_than_cruelty()
+	_finds_are_unique_instances()
+	_rarer_deeper()
+	_spills_are_whole_pieces()
 	_falls_survive_a_rescue()
 
 
@@ -204,10 +207,15 @@ func _wake_mark_bless_collapse() -> void:
 	_check.call(God.cast(z.world, z, "mark", Vector2.ZERO, "nobody")[0].t == "rejected", "mark needs a player")
 	God.cast(z.world, z, "mark", Vector2.ZERO, "s")
 	_check.call(mons.all(func(m): return m.marked == "s"), "marked: everything hunts them")
-	var before: Array = _junk(z).map(func(c): return int(c.thing.value))
+	var before: Array = _junk(z).map(func(c): return [int(c.thing.rarity), int(c.thing.value)])
 	God.cast(z.world, z, "bless")
-	var after: Array = _junk(z).map(func(c): return int(c.thing.value))
-	_check.call(after == before.map(func(x): return x * 2), "blessed junk is worth double")
+	var after: Array = _junk(z).map(func(c): return [int(c.thing.rarity), int(c.thing.value)])
+	var ok := true
+	for i in before.size():
+		var top: bool = before[i][0] == WorldDef.RARITIES.size() - 1
+		if not top and (after[i][0] != before[i][0] + 1 or after[i][1] <= before[i][1]):
+			ok = false
+	_check.call(ok, "blessed junk goes up a rarity, and is worth more")
 	_check.call(God.cast(z.world, z, "brace")[0].t == "rejected", "nothing to brace before it crumbles")
 	var ev := God.cast(z.world, z, "shake")
 	_check.call(_has(ev, "miracle", {"id": "shake"}) and Collapse.active(z), "shake starts the collapse")
@@ -397,3 +405,55 @@ func _falls_survive_a_rescue() -> void:
 	var c0 := God.chaos(v)
 	God.earn(v, ev)
 	_check.call(God.chaos(v) == c0 + WorldDef.CHAOS_RESCUE, "a rescue pays God")
+
+
+func _finds_are_unique_instances() -> void:
+	var z := _quiet("cave1", 3)
+	var js := _junk(z)
+	_check.call(js.all(func(c): return c.thing.has("rarity") and c.thing.has("traits") and c.thing.has("slot")),
+		"every find has a rarity, traits and a wear slot")
+	_check.call(js.all(func(c): return int(c.thing.value) == Loot.value(c.thing)), "its value follows from them")
+	for k in 2:
+		z.creatures.f.pos = js[k].pos
+		Zone.tick(z)
+	var haul: Array = z.world.accounts.host.haul
+	_check.call(haul.size() == 2 and haul[0].uid != haul[1].uid and haul[0].uid.begins_with(Loot.world_id(z.world) + "-"),
+		"grabbed, each becomes a numbered instance of this world")
+	_check.call(haul[0].found_by == "host" and haul[0].found_on == "cave1" and not haul[0].has("pos"), "with who found it, and where")
+	# Two falls earn Fell Far.
+	WorldState.fall_haul(z.world, "host")
+	WorldState.fall_haul(z.world, "host")
+	_check.call(haul[0].traits.has("fell_far") and int(haul[0].fell) == 2, "carried down two floors: Fell Far")
+	var again := Loot.stamp(z.world, haul[0], "wren", "cave2")
+	_check.call(again.uid == haul[0].uid and again.found_by == "host", "found again, it keeps its history")
+
+
+func _rarer_deeper() -> void:
+	var rng := Rng.create(7)
+	var avg := func(luck: int) -> float:
+		var t := 0.0
+		for i in 400:
+			t += float(Loot.roll(rng, luck, 1.0).rarity)
+		return t / 400.0
+	_check.call(avg.call(2) > avg.call(0) + 0.3, "deeper floors roll rarer finds")
+
+
+func _spills_are_whole_pieces() -> void:
+	var z := _quiet("cave1", 3)
+	var v: Dictionary = z.world
+	var a := {"uid": "x-1", "name": "A", "value": 10}
+	var b := {"uid": "x-2", "name": "B", "value": 30}
+	WorldState.add_carried(v, "host", 40, [a, b])
+	var f: Dictionary = z.creatures.f
+	var m := Zone._monster("mob", "minion", f.pos + Vector2(1, 0))
+	m.mode = "fight"
+	z.creatures.mob = m
+	var ev := Zone.tick(z)
+	_check.call(_has(ev, "spilled", {"value": 30}) and v.accounts.host.haul == [a] and WorldState.carried(v, "host") == 10,
+		"a bonk spills whole pieces, the last grabbed first")
+	var sack: Dictionary = _junk(z).filter(func(c): return c.thing.get("spilled", false))[0]
+	for i in WorldDef.BONK_REST + 1:
+		Zone.tick(z)
+	z.creatures.s.pos = sack.pos
+	Zone.tick(z)
+	_check.call(v.accounts.host.haul.any(func(it): return it.uid == "x-2"), "and whoever grabs the sack gets that very piece")

@@ -13,9 +13,7 @@ func run(check: Callable) -> void:
 	_the_cave_joins_the_world()
 	_walls_stop_monsters()
 	_a_cache_is_used_up()
-	_pow_does_not_come_back_underground()
 	_lingering_brings_the_clock()
-	_coin_found_below_is_carried()
 	_a_faint_below_leaves_a_pack()
 	_going_back_for_your_own_pack()
 	_a_friend_brings_it_home()
@@ -180,29 +178,6 @@ func _no_monsters(z: Dictionary) -> void:
 			z.creatures.erase(id)
 
 
-func _pow_does_not_come_back_underground() -> void:
-	var v := _world()
-	var z := _open(v, "town", 1)
-	var f: Dictionary = z.creatures.f
-	f.pow = 3
-	for i in WorldDef.POW_REGEN_EVERY * 2 + 1:
-		Zone.tick(z)
-	_check.call(int(f.pow) > 3, "above ground, POW comes back by itself")
-	z = _open(v, "cave1", 1)
-	_no_monsters(z)
-	f = z.creatures.f
-	f.pow = 3
-	for i in WorldDef.POW_REGEN_EVERY * 3:
-		Zone.tick(z)
-	_check.call(int(f.pow) == 3, "underground it doesn't: what you bring down is what you have")
-	var hp: int = f.hp
-	_walk(z, "f", 60)
-	_check.call(int(f.pow) == 3 and int(f.hp) == hp, "and walking costs nothing (no hunger)")
-	f.sheet.bag.append("bread")
-	Zone.request(z, "f", {"type": "use_item", "item": "bread", "target": "f"})
-	_check.call(int(f.pow) == mini(23, int(f.powMax)), "supplies you packed restore it")
-
-
 func _lingering_brings_the_clock() -> void:
 	var v := _world()
 	var z := _open(v, "cave1", 4)
@@ -239,24 +214,6 @@ func _wipe_out(z: Dictionary, owner: String) -> Array:
 	return Zone.tick(z)
 
 
-func _coin_found_below_is_carried() -> void:
-	var v := _world()
-	var z := _open(v, "cave1", 6)
-	_no_monsters(z)
-	var bol := WorldState.bol(v, "host")
-	var m := Zone._monster("x", "skulker", z.creatures.f.pos + Vector2(1, 0))
-	z.creatures.x = m
-	m.mode = "fight"
-	var ev := Zone._damage(z, m, 999, "f")
-	_check.call(WorldState.bol(v, "host") == bol and WorldState.carried(v, "host") > 0, "coin found underground is carried, not banked")
-	var carried := WorldState.carried(v, "host")
-	var out: Dictionary = z.def.exits.filter(func(e): return e.id == "out")[0]
-	z.creatures.f.pos = Zone._v2(out.pos)
-	ev = Zone.request(z, "f", {"type": "travel"})
-	_check.call(_has(ev, "banked") and WorldState.bol(v, "host") == bol + carried and WorldState.carried(v, "host") == 0,
-		"walk out alive and it's yours")
-
-
 func _a_faint_below_leaves_a_pack() -> void:
 	var v := _world()
 	var z := _open(v, "cave2", 7)
@@ -271,8 +228,8 @@ func _a_faint_below_leaves_a_pack() -> void:
 	foe.state = "gone"  # out of the fight, so the wipe is the only thing that happens
 	z.creatures.x = foe
 	for id in Zone.mine(z, "host"):
-		z.creatures[id].hp = 3
-		Zone._damage(z, z.creatures[id], 5, "x")
+		Zone._bonk(z, foe, z.creatures[id])
+	v.accounts.host.dive = 9  # (the test's own haul, whatever spilled)
 	var ev := Zone.tick(z)
 	_check.call(_has(ev, "wiped") and _has(ev, "travel", {"to": "town"}), "a wipe underground still sends you home")
 	_check.call(WorldState.bol(v, "host") == bol, "but your banked coin is safe")
@@ -284,7 +241,7 @@ func _a_faint_below_leaves_a_pack() -> void:
 	var pack = z.creatures.get("pack%d" % int(r.get("id", 0)))
 	_check.call(pack != null and pack.pos.distance_to(fell_at) < 2.0, "the pack lies where you fell")
 	var w: Dictionary = ev.filter(func(e): return e.t == "wiped")[0]
-	_check.call(w.recap.any(func(l): return "Small Skeleton hit" in l) and w.recap.any(func(l): return "fell" in l), "and you're told what happened")
+	_check.call(w.recap.any(func(l): return "bonked" in l), "and you're told what happened")
 	_check.call(WorldState.rescue_lines(v).size() == 1, "the notice board posts the request")
 
 

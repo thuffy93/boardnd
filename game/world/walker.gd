@@ -6,7 +6,7 @@ extends CharacterBody3D
 ## only performs it, through a Puppet: swings, flinches, blocking, lying down.
 
 const HEIGHT := 1.25
-const DEFAULT_LOOK := {"model": "Barbarian", "gear": ["1H_Axe"], "attack": "1H_Melee_Attack_Chop"}
+const DEFAULT_LOOK := {"model": "Barbarian", "gear": ["1H_Axe"]}
 
 var quester_id: String
 var speed := 6.0
@@ -41,7 +41,7 @@ static func make(q: Dictionary) -> Walker:
 
 	# Each class's look comes from its definition (WorldDef.CLASSES).
 	var cls: Dictionary = WorldDef.CLASSES.get(q.get("class", ""), {})
-	w.look = {"model": cls.look, "gear": cls.gear, "attack": cls.attack} if not cls.is_empty() else DEFAULT_LOOK
+	w.look = {"model": cls.look, "gear": cls.gear} if not cls.is_empty() else DEFAULT_LOOK
 	w.puppet = Puppet.make("res://assets/kaykit/characters/%s.glb" % w.look.model, w.look.gear, HEIGHT)
 	w.add_child(w.puppet)
 
@@ -90,16 +90,6 @@ func set_status(text: String) -> void:
 	_status.text = text
 
 
-## Steady: hold a block until the next blow resolves.
-func set_guard(on: bool) -> void:
-	if downed:
-		return
-	if on:
-		puppet.hold("Blocking", "Block")
-	elif puppet.holding() == "Blocking":
-		puppet.release()
-
-
 func set_downed(value: bool) -> void:
 	if value == downed:
 		return
@@ -119,11 +109,6 @@ func face(dir: Vector3) -> void:
 	puppet.rotation.y = atan2(facing.x, facing.z)
 
 
-## The basic attack, timed so the blow lands on the host's hit frame.
-func play_swing(contact_s: float) -> void:
-	puppet.act(look.attack, contact_s)
-
-
 func play(anim_name: String, contact_s := -1.0) -> void:
 	puppet.act(anim_name, contact_s)
 
@@ -132,29 +117,6 @@ func play_flinch() -> void:
 	puppet.flash(Color("ff4a3a"))
 	if puppet.holding() == "":
 		puppet.act("Hit_A")
-
-
-func play_block_hit() -> void:
-	puppet.flash(Color("9fd3ff"), 0.2)
-	puppet.act("Block_Hit")
-
-
-## Shows the closing ring: it reaches your feet on the hit frame and turns
-## gold for the last `window_s` seconds, when a guard press parries.
-func show_ring(total_s: float, window_s: float) -> void:
-	if _ring_tween:
-		_ring_tween.kill()
-	_ring.visible = true
-	_ring.scale = Vector3.ONE * 2.6
-	_ring_mat.albedo_color = Color("e8e8e8")
-	_ring_mat.emission = Color("e8e8e8")
-	_ring_tween = create_tween()
-	_ring_tween.tween_property(_ring, "scale", Vector3.ONE * 0.55, total_s)
-	_ring_tween.parallel().tween_callback(func():
-		_ring_mat.albedo_color = Color("f2c14e")
-		_ring_mat.emission = Color("f2c14e")).set_delay(maxf(0.0, total_s - window_s))
-	_ring_tween.tween_interval(0.12)
-	_ring_tween.tween_callback(hide_ring)
 
 
 func hide_ring() -> void:

@@ -7,6 +7,9 @@
     "godot:test": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --headless --path game -s res://test/run_tests.gd",
     "godot:smoke": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --headless --path game -- --autoplay",
     "godot:play": "game/run.sh",
+    "godot:web": "mkdir -p dist/web && ${GODOT:-$HOME/tools/godot-4.7.2/godot} --headless --path game --export-release Web ../dist/web/index.html",
+    "godot:web-serve": "python3 -m http.server 8060 --directory dist/web",
+    "godot:server": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --headless --path game res://app/server.tscn --",
     "godot:editor": "${GODOT:-$HOME/tools/godot-4.7.2/godot} --editor --path game"
   }
 }

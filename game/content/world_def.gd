@@ -22,118 +22,44 @@ class_name WorldDef
 
 const START_BOL := 20
 ## Hand-holding (Homeland's chains, our numbers). Each member's rank is how
-## many others in the chain stand with it here. Rank raises the maximums:
-## Life by CHAIN_LIFE * rank^0.6 (diminishing), POW by CHAIN_POW * rank.
-## While linked, a plain attack drains POW (more at higher levels); with
-## none left it's free, so the cost is your techniques, never your turn.
+## many others in the chain stand with it here.
 const CHAIN_MAX := 8
 const LINK_RANGE := 2.6  # how close to reach out a hand
 const LINK_FOLLOW := 3.2  # how far a member may trail the one ahead
-const CHAIN_LIFE := 0.25
-const CHAIN_POW := 0.1
 const OFFER_TICKS := 300  # a hand held out waits this long
 
 const PARTY_MAX := 3  # you plus two hirelings
 const HIRE_COST := 10
-const LEVEL_MAX := 50
-const INCIDENT_EXP := 40
-const POW_REGEN_EVERY := 90  # ticks, out of a fight
 ## A pack left on a dungeon floor waits this long for a rescue (host ticks).
 const RESCUE_TICKS := 30 * 60 * 20
 
-## Classes: fixed level-1 stats, growth per level, and techniques by level.
-## stat(level) = base + floor(rate * (level - 1)). `mult` scales the Exp table.
-## `lends`: the technique this class lends whoever holds hands with it.
+## Critters you play: a look (model and held props) and a walking pace.
+## Placeholders until the pop-up-book cast arrives (docs/PIT.md).
 const CLASSES := {
-	"fighter": {"name": "Fighter", "look": "Knight", "gear": ["1H_Sword", "Round_Shield"], "attack": "1H_Melee_Attack_Chop",
-		"move": 5.8, "mult": 1.0,
-		"base": {"life": 44, "pow": 12, "power": 12, "speed": 8, "wisdom": 6},
-		"rate": {"life": 6.0, "pow": 1.5, "power": 1.6, "speed": 0.6, "wisdom": 0.4},
-		"techniques": {"double": 1, "breaker": 3, "sweep": 5}, "lends": "breaker"},
-	"scout": {"name": "Scout", "look": "Rogue_Hooded", "gear": ["Knife", "Knife_Offhand"], "attack": "Dualwield_Melee_Attack_Stab",
-		"move": 6.6, "mult": 0.9,
-		"base": {"life": 36, "pow": 14, "power": 10, "speed": 12, "wisdom": 8},
-		"rate": {"life": 4.5, "pow": 1.8, "power": 1.3, "speed": 1.2, "wisdom": 0.6},
-		"techniques": {"flurry": 1, "venom": 2, "lull": 4}, "lends": "venom"},
-	"mage": {"name": "Mage", "look": "Mage", "gear": ["2H_Staff"], "attack": "1H_Melee_Attack_Chop",
-		"move": 6.0, "mult": 1.1,
-		"base": {"life": 30, "pow": 24, "power": 7, "speed": 9, "wisdom": 13},
-		"rate": {"life": 3.5, "pow": 3.0, "power": 0.8, "speed": 0.8, "wisdom": 1.6},
-		"techniques": {"heal": 1, "fire": 1, "raise": 4, "blaze": 6}, "lends": "heal"},
+	"fighter": {"name": "Fighter", "look": "Knight", "gear": ["1H_Sword", "Round_Shield"], "move": 5.8},
+	"scout": {"name": "Scout", "look": "Rogue_Hooded", "gear": ["Knife", "Knife_Offhand"], "move": 6.6},
+	"mage": {"name": "Mage", "look": "Mage", "gear": ["2H_Staff"], "move": 6.0},
 }
 
-## Techniques. Timing fields drive the action: dur, hits (ticks), scale
-## (of a normal hit), beat + bonus_hit (press attack in the beat window for
-## one more hit), sure (always lands), no_reply (the foe doesn't answer).
-## spell: damage from Wisdom. area: also hits every foe within that radius
-## of the target, rippling across them. status + chance: inflicts a status.
-## heal_at / revive_at: a supporting technique on an ally.
-const TECHNIQUES := {
-	"double": {"name": "Double Strike", "pow": 4, "dur": 30, "hits": [8, 17], "scale": 0.75, "beat": [12, 17], "bonus_hit": 25},
-	"breaker": {"name": "Breaker", "pow": 6, "dur": 22, "hits": [10], "scale": 1.2, "sure": true, "stagger": 30},
-	"sweep": {"name": "Sweep", "pow": 8, "dur": 28, "hits": [10], "scale": 0.8, "area": 4.0},
-	"flurry": {"name": "Flurry", "pow": 5, "dur": 34, "hits": [6, 12, 18], "scale": 0.5, "beat": [20, 25], "bonus_hit": 30},
-	"venom": {"name": "Venom Edge", "pow": 5, "dur": 16, "hits": [8], "scale": 0.6, "status": "poison", "chance": 0.85},
-	"lull": {"name": "Lull", "pow": 6, "dur": 18, "hits": [9], "scale": 0.0, "sure": true, "status": "sleep", "chance": 0.7, "no_reply": true},
-	"heal": {"name": "Heal", "pow": 5, "dur": 40, "heal_at": 34, "support": true},
-	"fire": {"name": "Fire", "pow": 6, "dur": 30, "hits": [24], "spell": true, "sure": true},
-	"raise": {"name": "Raise", "pow": 12, "dur": 50, "revive_at": 44, "support": true},
-	"blaze": {"name": "Blaze", "pow": 12, "dur": 36, "hits": [28], "spell": true, "sure": true, "area": 5.0},
-}
-
-## Statuses (Homeland's are mechanical, not flavour). Durations in ticks.
-## poison: lose `dmg` every `every` ticks. sleep: can't act, a hit wakes.
-## paralysis: can't act. blind: attacks often miss. silence: no techniques.
-const STATUSES := {
-	"poison": {"name": "Poisoned", "dur": 600, "every": 60, "dmg": 3, "bad": true},
-	"sleep": {"name": "Asleep", "dur": 150, "bad": true},
-	"paralysis": {"name": "Paralysed", "dur": 90, "bad": true},
-	"blind": {"name": "Blind", "dur": 300, "miss": 0.5, "bad": true},
-	"silence": {"name": "Silenced", "dur": 300, "bad": true},
-}
-
-## Monsters. Moves: windup (the parry cue), recover, damage, weight, and
-## maybe breaks_guard or a status with a chance. `coin` is shared in full by
-## everyone near (Homeland's rule); Exp is split by sqrt(party).
+## Monsters. They don't fight: a touch bonks you (`bonk_anim` plays).
 ## Behaviour (Homeland's movement modes, see Zone._tick_monster): `move` is
 ## its resting mode (lurk, wander, watch, run); `aggro` how far it sees;
 ## `roam` how far it wanders from home; `keep` the distance a watcher holds;
-## `call` the radius it calls allies from when it joins a fight; `leash`
+## `call` the radius it calls allies from when it starts hunting; `leash`
 ## how far it chases before giving up and walking home.
 const MONSTERS := {
-	"skeleton": {"name": "Skeleton", "hpMax": 60, "def": 2, "spd": 9, "speed": 4.6, "aggro": 7.0, "flee_at": 0.25,
-		"move": "lurk", "leash": 14.0,
-		"look": "Skeleton_Warrior", "height": 1.4, "beaten": "collapse", "exp": 30, "coin": [3, 6],
-		"drops": [["", 5], ["salve", 3], ["silver", 2]],
-		"moves": {"slash": {"windup": 18, "recover": 10, "dmg": [5, 8], "weight": 7, "anim": "1H_Melee_Attack_Chop"},
-			"leap": {"windup": 30, "recover": 14, "dmg": [10, 13], "weight": 3, "breaks_guard": true, "anim": "1H_Melee_Attack_Jump_Chop"}}},
-	"minion": {"name": "Small Skeleton", "hpMax": 40, "def": 1, "spd": 7, "speed": 4.0, "aggro": 6.0, "flee_at": 0.25,
-		"move": "wander", "roam": 4.0, "call": 8.0, "leash": 12.0,
-		"look": "Skeleton_Minion", "height": 1.25, "beaten": "collapse", "exp": 18, "coin": [1, 4],
-		"drops": [["", 6], ["salve", 2], ["antidote", 2]],
-		"moves": {"claw": {"windup": 16, "recover": 12, "dmg": [3, 6], "weight": 6, "anim": "Unarmed_Melee_Attack_Punch_A", "status": "poison", "chance": 0.25},
-			"lunge": {"windup": 26, "recover": 14, "dmg": [7, 9], "weight": 3, "breaks_guard": true, "anim": "1H_Melee_Attack_Jump_Chop"}}},
-	"caller": {"name": "Skeleton Caller", "hpMax": 45, "def": 1, "spd": 8, "speed": 4.2, "aggro": 10.0, "flee_at": 0.3,
-		"move": "watch", "keep": 6.5, "roam": 3.0, "call": 14.0, "leash": 16.0,
-		"look": "Skeleton_Mage", "height": 1.4, "beaten": "collapse", "exp": 34, "coin": [4, 8],
-		"drops": [["", 4], ["tonic", 3], ["herb", 1]],
-		"moves": {"hex": {"windup": 24, "recover": 14, "dmg": [4, 6], "weight": 5, "anim": "Spellcast_Shoot", "status": "silence", "chance": 0.4},
-			"rap": {"windup": 16, "recover": 12, "dmg": [3, 5], "weight": 4, "anim": "1H_Melee_Attack_Chop"}}},
-	"skulker": {"name": "Skulker", "hpMax": 30, "def": 2, "spd": 13, "speed": 6.4, "aggro": 8.0, "flee_at": 0.4,
-		"move": "run", "roam": 5.0, "leash": 10.0,
-		"look": "Skeleton_Rogue", "height": 1.3, "beaten": "collapse", "exp": 22, "coin": [6, 12],
-		"drops": [["silver", 3], ["moonstone", 1], ["swiftcharm", 1]],
-		"moves": {"jab": {"windup": 12, "recover": 10, "dmg": [3, 5], "weight": 6, "anim": "1H_Melee_Attack_Stab"}}},
-	"thief": {"name": "Thief", "hpMax": 55, "def": 3, "spd": 11, "speed": 5.4, "aggro": 0.0, "flee_at": 0.35,
-		"look": "Rogue", "gear": ["Knife", "Knife_Offhand"], "height": 1.25, "beaten": "yield", "exp": 40, "coin": [8, 12],
-		"drops": [["luckyknife", 1]], "defeat_ops": [{"set": "hasLantern"}, {"set": "thiefBeaten"}],
-		"moves": {"stab": {"windup": 14, "recover": 10, "dmg": [4, 7], "weight": 6, "anim": "Dualwield_Melee_Attack_Stab"},
-			"dust": {"windup": 22, "recover": 12, "dmg": [2, 3], "weight": 2, "anim": "Unarmed_Melee_Attack_Kick", "status": "blind", "chance": 0.6}}},
-	"gatekeeper": {"name": "Gatekeeper", "hpMax": 70, "def": 3, "spd": 6, "speed": 4.2, "aggro": 0.0, "flee_at": 0.3,
-		"look": "Barbarian", "gear": ["Mug"], "height": 1.3, "beaten": "yield", "exp": 35, "coin": [0, 0],
-		"defeat_ops": [{"set": "gateOpen"}],
-		"moves": {"shove": {"windup": 20, "recover": 12, "dmg": [6, 9], "weight": 5, "anim": "Unarmed_Melee_Attack_Punch_A"},
-			"slam": {"windup": 32, "recover": 16, "dmg": [11, 14], "weight": 3, "breaks_guard": true, "anim": "Unarmed_Melee_Attack_Kick", "status": "paralysis", "chance": 0.3}}},
+	"skeleton": {"name": "Skeleton", "speed": 4.6, "aggro": 7.0, "move": "lurk", "leash": 14.0,
+		"look": "Skeleton_Warrior", "height": 1.4, "bonk_anim": "1H_Melee_Attack_Chop"},
+	"minion": {"name": "Small Skeleton", "speed": 4.0, "aggro": 6.0, "move": "wander", "roam": 4.0, "call": 8.0, "leash": 12.0,
+		"look": "Skeleton_Minion", "height": 1.25, "bonk_anim": "Unarmed_Melee_Attack_Punch_A"},
+	"caller": {"name": "Skeleton Caller", "speed": 4.2, "aggro": 10.0, "move": "watch", "keep": 6.5, "roam": 3.0, "call": 14.0, "leash": 16.0,
+		"look": "Skeleton_Mage", "height": 1.4, "bonk_anim": "Spellcast_Shoot"},
+	"skulker": {"name": "Skulker", "speed": 6.4, "aggro": 8.0, "move": "run", "roam": 5.0, "leash": 10.0,
+		"look": "Skeleton_Rogue", "height": 1.3, "bonk_anim": "1H_Melee_Attack_Stab"},
+	"thief": {"name": "Thief", "speed": 5.4, "aggro": 0.0,
+		"look": "Rogue", "gear": ["Knife", "Knife_Offhand"], "height": 1.25, "bonk_anim": "Dualwield_Melee_Attack_Stab"},
+	"gatekeeper": {"name": "Gatekeeper", "speed": 4.2, "aggro": 0.0,
+		"look": "Barbarian", "gear": ["Mug"], "height": 1.3, "bonk_anim": "Unarmed_Melee_Attack_Punch_A"},
 }
 
 ## Groups that can spawn together: [type, x offset, z offset] from the
@@ -151,6 +77,7 @@ const GROUPS := {
 ## valuable (only for selling; never thrown away). Gear changes play:
 ## `parry` multiplies the parry window, `exp` the Exp you earn, `ward`
 ## lists statuses you can't catch.
+const LIFE := 10  # everyone: standing (full) or bonked flat (0)
 const BAG_SIZE := 12
 const SLOTS := ["weapon", "shield", "charm"]
 const ITEMS := {
@@ -345,7 +272,7 @@ const MAPS := {
 		"name": "The Pit 1F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
 		"gen": {"floor": 1, "w": 28, "h": 22, "rooms": 6, "next": "cave2",
 			"back": "town", "back_arrive": [9, 9], "back_label": "Climb out",
-			"junk": {"count": 9, "mult": 1.0},
+			"junk": {"count": 9, "mult": 1.0, "luck": 0},
 			"spawn": [["minions", 3], ["skulker", 2], ["", 3]], "house": [["caller_pack", 1]],
 			"cache": {"count": 2, "table": [["salve", 3], ["bread", 3], ["antidote", 1], ["silver", 2]]},
 			"clock": {"warn": 180, "every": 60}}},
@@ -353,7 +280,7 @@ const MAPS := {
 		"name": "The Pit 2F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
 		"gen": {"floor": 2, "w": 28, "h": 22, "rooms": 7, "next": "cave3",
 			"back": "town", "back_arrive": [9, 9], "back_label": "Climb out",
-			"junk": {"count": 10, "mult": 1.6},
+			"junk": {"count": 10, "mult": 1.6, "luck": 1},
 			"spawn": [["minions", 3], ["caller_pack", 2], ["skulkers", 1], ["", 2]], "house": [["crowd", 1]],
 			"cache": {"count": 2, "table": [["salve", 3], ["bread", 2], ["tonic", 2], ["moonstone", 1], ["revivestone", 1]]},
 			"clock": {"warn": 180, "every": 50}}},
@@ -361,7 +288,7 @@ const MAPS := {
 		"name": "The Pit 3F", "palette": "cave", "bounds": [-35, -27.5, 70, 55], "arrive": [0, 0], "exits": [], "things": [],
 		"gen": {"floor": 3, "w": 28, "h": 22, "rooms": 7,
 			"back": "town", "back_arrive": [9, 9], "back_label": "Climb out",
-			"junk": {"count": 11, "mult": 2.5},
+			"junk": {"count": 11, "mult": 2.5, "luck": 2},
 			"spawn": [["caller_pack", 3], ["skulkers", 2], ["bones", 1], ["", 1]], "house": [["crowd", 1]], "guard": [["bones", 1]],
 			"cache": {"count": 3, "table": [["salve", 2], ["bread", 2], ["herb", 1], ["moonstone", 2], ["lifestone", 1]]},
 			"goal": [{"id": "farmhand", "kind": "npc", "name": "Farmhand", "look": "Rogue_Hooded", "gear": [], "talk": "farmhand",
@@ -372,22 +299,47 @@ const MAPS := {
 ## Junk: what lies around the Pit, picked up by walking over it and worth
 ## coin once carried out. [name, model, value, weight]; a floor's `mult`
 ## scales the value. Placeholder props for now.
+## Loot (core/loot.gd): every find is a unique instance with a rarity and
+## rolled traits. Rarity names are placeholders. `odds`: weights at floor
+## luck 0, 1, 2 (deeper floors roll higher).
+const RARITIES := [
+	{"name": "Mid", "mult": 1.0, "color": "cfd8dc", "odds": [70, 52, 36]},
+	{"name": "Bussin", "mult": 1.6, "color": "7bd389", "odds": [22, 30, 32]},
+	{"name": "Goated", "mult": 2.5, "color": "4ea8ff", "odds": [7, 13, 20]},
+	{"name": "Unhinged", "mult": 4.0, "color": "c77dff", "odds": [1, 4, 9]},
+	{"name": "Cursed", "mult": 7.0, "color": "ff3b6b", "odds": [0, 1, 3]},
+]
+## Quirks a find may roll (0-2 of them). `roll`: weight when rolled at
+## random; 0 = only ever earned (Fell Far: carried down two floors or more).
+const TRAITS := {
+	"soggy": {"name": "Soggy", "mult": 0.8, "roll": 10},
+	"haunted": {"name": "Haunted", "mult": 1.5, "roll": 4},
+	"upside_down": {"name": "Upside-Down", "mult": 1.2, "roll": 6},
+	"glittered": {"name": "Glittered", "mult": 1.4, "roll": 5},
+	"crunchy": {"name": "Crunchy", "mult": 1.1, "roll": 8},
+	"fell_far": {"name": "Fell Far", "mult": 1.3, "roll": 0},
+}
+const TRAIT_CHANCE := 25  # percent per trait slot
+const FELL_FAR_AT := 2  # floors fallen to earn Fell Far
+
+## The junk itself: [name, model, base value, weight, wear slot]. Models are
+## under res://assets/kaykit/world/. Slots: head, face, back, hand, aura.
 const JUNK := [
-	["Damp Sack of Vibes", "decoration/props/sack.gltf", 4, 10],
-	["Rock That Looks Like Dad", "decoration/props/resource_stone.gltf", 3, 10],
-	["Emotional Support Bucket", "decoration/props/bucket_water.gltf", 5, 8],
-	["Barrel of Mystery Juice", "decoration/props/barrel.gltf", 6, 8],
-	["Box (Do Not Open)", "decoration/props/crate_A_small.gltf", 7, 8],
-	["Flag of No Country", "decoration/props/flag_red.gltf", 5, 6],
-	["Bullseye (Missed)", "decoration/props/target.gltf", 6, 6],
-	["Sus Stick", "../gear/staff.gltf", 8, 6],
-	["Very Pointy Dagger", "../gear/dagger.gltf", 9, 5],
-	["Shield That Has Seen Things", "../gear/shield_round.gltf", 10, 5],
-	["Book of Forbidden Recipes", "../gear/spellbook_closed.gltf", 12, 4],
-	["Wizard's Lost Wand", "../gear/wand.gltf", 14, 3],
-	["Ladder to Nowhere", "decoration/props/ladder.gltf", 18, 2],
-	["Wheelbarrow of Destiny", "decoration/props/wheelbarrow.gltf", 25, 2],
-	["Golden Axe of Some Guy", "../gear/axe_1handed.gltf", 40, 1],
+	["Damp Sack of Vibes", "decoration/props/sack.gltf", 4, 10, "back"],
+	["Rock That Looks Like Dad", "decoration/props/resource_stone.gltf", 3, 10, "head"],
+	["Emotional Support Bucket", "decoration/props/bucket_water.gltf", 5, 8, "head"],
+	["Barrel of Mystery Juice", "decoration/props/barrel.gltf", 6, 8, "back"],
+	["Box (Do Not Open)", "decoration/props/crate_A_small.gltf", 7, 8, "head"],
+	["Flag of No Country", "decoration/props/flag_red.gltf", 5, 6, "back"],
+	["Bullseye (Missed)", "decoration/props/target.gltf", 6, 6, "face"],
+	["Sus Stick", "../gear/staff.gltf", 8, 6, "hand"],
+	["Very Pointy Dagger", "../gear/dagger.gltf", 9, 5, "hand"],
+	["Shield That Has Seen Things", "../gear/shield_round.gltf", 10, 5, "back"],
+	["Book of Forbidden Recipes", "../gear/spellbook_closed.gltf", 12, 4, "hand"],
+	["Wizard's Lost Wand", "../gear/wand.gltf", 14, 3, "hand"],
+	["Ladder to Nowhere", "decoration/props/ladder.gltf", 18, 2, "back"],
+	["Wheelbarrow of Destiny", "decoration/props/wheelbarrow.gltf", 25, 2, "hand"],
+	["Golden Axe of Some Guy", "../gear/axe_1handed.gltf", 40, 1, "hand"],
 ]
 
 ## Bonked: how long a monster loses interest after knocking someone down
@@ -415,8 +367,8 @@ const MIRACLES := {
 		"detail": "A pack rises where you point, already hunting."},
 	"mark": {"name": "Marked", "cost": 20, "aim": "player", "text": "%s has been MARKED. Everything wants them.",
 		"detail": "Every monster on the floor hunts one player."},
-	"bless": {"name": "Blessed Junk", "cost": 20, "aim": "", "text": "Blessed junk! Everything here is worth double!",
-		"detail": "Doubles the junk on this floor. Lures them deeper."},
+	"bless": {"name": "Blessed Junk", "cost": 20, "aim": "", "text": "Blessed junk! Everything down here just got RARER!",
+		"detail": "Every find on this floor goes up a rarity. Lures them deeper."},
 	"shake": {"name": "Shake", "cost": 25, "aim": "", "text": "The Pit SHAKES! The floor is giving way!",
 		"detail": "The next stretch of floor crumbles now (or the collapse starts)."},
 	"brace": {"name": "Brace", "cost": 10, "aim": "", "text": "The floor steadies... for now.",
@@ -566,8 +518,7 @@ const SCENES := {
 
 ## A new character of a class, at level 1.
 static func new_character(id: String, name: String, cls: String) -> Dictionary:
-	return {"id": id, "name": name, "class": cls, "level": 1, "exp": 0,
-		"bag": [], "gear": {"weapon": "", "shield": "", "charm": ""}}
+	return {"id": id, "name": name, "class": cls, "bag": [], "gear": {"weapon": "", "shield": "", "charm": ""}}
 
 
 ## The world's endings, reached when every incident has resolved.

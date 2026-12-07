@@ -67,9 +67,16 @@ static func cast(v: Dictionary, z: Dictionary, id: String, at := Vector2.ZERO, t
 	var events: Array = []
 	match id:
 		"bait":
-			var mult := float(WorldDef.MAPS[z.map].gen.get("junk", {}).get("mult", 1.0))
-			var t := {"id": "bait%d" % int(v.god.cast), "kind": "junk", "name": "Suspiciously Golden Idol",
-				"model": "../gear/axe_1handed.gltf", "value": int(round(30 * mult)), "pos": [spot.x, spot.y]}
+			var gen: Dictionary = WorldDef.MAPS[z.map].gen.get("junk", {})
+			var t := Loot.roll(z.rng, 2, float(gen.get("mult", 1.0)))
+			t.rarity = 3  # Unhinged, and shiny: greed does the rest
+			if not t.traits.has("glittered"):
+				t.traits.append("glittered")
+			t.value = Loot.value(t)
+			t.id = "bait%d" % int(v.god.cast)
+			t.kind = "junk"
+			t.name = Loot.title(t)
+			t.pos = [spot.x, spot.y]
 			z.creatures[t.id] = Zone._thing_creature(v, t)
 		"wake":
 			var members: Array = WorldDef.GROUPS["caller_pack"]
@@ -94,7 +101,7 @@ static func cast(v: Dictionary, z: Dictionary, id: String, at := Vector2.ZERO, t
 		"bless":
 			for c in z.creatures.values():
 				if c.kind == "object" and c.thing.kind == "junk" and c.state != "gone":
-					c.thing.value = int(c.thing.value) * 2
+					Loot.bless(c.thing)
 		"shake":
 			events.append_array(Collapse.shake(z))
 		"brace":
@@ -116,3 +123,37 @@ static func _open_spot(z: Dictionary, at: Vector2) -> Vector2:
 				if FloorGen.open_cell(z.def, n):
 					return FloorGen.centre(z.def, n)
 	return Zone._v2(z.def.arrive)
+
+
+## What God sees of a floor: everything the eye draws, as plain data, so a
+## God on another console (a dedicated server's God) sees exactly what the
+## host's own does. `why`: each miracle -> "" (castable) or why not.
+static func view(v: Dictionary, z: Dictionary) -> Dictionary:
+	var out := {"map": z.map, "name": WorldDef.MAPS[z.map].name, "chaos": chaos(v),
+		"grid": z.def.get("grid", {}), "exits": [], "junk": [], "monsters": [], "players": [],
+		"gone": [], "cracked": [], "crumble_in": -1, "why": {}}
+	for e in z.def.get("exits", []):
+		out.exits.append({"id": e.id, "x": float(e.pos[0]), "z": float(e.pos[1]), "stairs": e.get("stairs", false)})
+	for c in z.creatures.values():
+		if c.get("state", "") == "gone":
+			continue
+		match c.kind:
+			"object":
+				if c.thing.get("kind", "") == "junk":
+					out.junk.append({"x": c.pos.x, "z": c.pos.y, "rarity": int(c.thing.get("rarity", -1))})
+			"monster":
+				if Zone.alive(c) and c.state != "flee":
+					out.monsters.append({"x": c.pos.x, "z": c.pos.y, "hunting": c.mode == "fight", "marked": c.get("marked", "") != ""})
+	for id in z.order:
+		var q: Dictionary = z.creatures[id]
+		var lead: bool = Zone.mine(z, q.owner).find(id) == 0
+		out.players.append({"id": id, "name": q.name, "x": q.pos.x, "z": q.pos.y, "down": q.state == "downed",
+			"carry": WorldState.carried(z.world, q.owner) if lead else 0})
+	var pic := Collapse.picture(z)
+	out.gone = pic.get("gone", [])
+	out.cracked = pic.get("cracked", [])
+	if Collapse.active(z) and not Collapse.done(z):
+		out.crumble_in = maxi(0, (int(z.crumble.next) - int(z.tick)) / Zone.TICK_RATE)
+	for id in WorldDef.MIRACLES:
+		out.why[id] = why_not(v, z, id)
+	return out

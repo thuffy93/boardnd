@@ -8,16 +8,10 @@ var _check: Callable
 
 func run(check: Callable) -> void:
 	_check = check
-	_stats_come_from_class_and_level()
-	_support_techniques()
-	_area_techniques_ripple()
-	_statuses()
 	_falling_and_getting_up()
-	_obstacles_are_cleared_by_hitting()
 	_the_gatekeeper_listens_to_the_story()
 	_the_altar_needs_oil_and_opens_the_lamps()
 	_resting_and_hiring()
-	_beaten_monsters_return_with_the_zone()
 	_wipe_sends_you_home_poorer()
 	_same_seed_same_story()
 	_monsters_wander_and_notice()
@@ -34,14 +28,11 @@ func run(check: Callable) -> void:
 	PitTests.new().run(check)
 
 
-## A test party: a fighter, a scout and a mage, at `level`.
-static func party(level := 1) -> Array:
+## A test party: a fighter, a scout and a mage. (`_level` is a leftover.)
+static func party(_level := 1) -> Array:
 	var out: Array = []
 	for pair in [["f", "Fen", "fighter"], ["s", "Sky", "scout"], ["m", "Mo", "mage"]]:
-		var s := WorldDef.new_character(pair[0], pair[1], pair[2])
-		s.level = level
-		s.exp = Growth.exp_for(s, level)
-		out.append(s)
+		out.append(WorldDef.new_character(pair[0], pair[1], pair[2]))
 	return out
 
 
@@ -93,139 +84,18 @@ func _calm(z: Dictionary) -> void:
 			c.state = "gone"
 
 
-## Puts the hills skeleton in a fight with the fighter bound to it, the
-## others far away.
-func _fight(seed := 1, level := 1) -> Dictionary:
-	var z := _zone("hills", seed, _world(level))
-	var sk: Dictionary = z.creatures.bones1
-	sk.mode = "fight"
-	for id in ["s", "m"]:
-		_place(z, id, Vector2(15, 0))
-	_place(z, "f", sk.pos + Vector2(0, 1.5))
-	_ticks(z, 1)
-	return z
-
-
-## Runs until the skeleton winds up on someone; returns that windup event.
-func _until_windup(z: Dictionary, limit := 200) -> Dictionary:
-	for i in limit:
-		for e in Zone.tick(z):
-			if e.t == "windup":
-				return e
-	return {}
-
-
-func _stats_come_from_class_and_level() -> void:
-	var z := _zone("town", 1, _world(1))
-	var f: Dictionary = z.creatures.f
-	var m: Dictionary = z.creatures.m
-	_check.call(f.hpMax > m.hpMax and m.powMax > f.powMax and m.wisdom > f.wisdom and f.power > m.power,
-		"a fighter has the Life and Power, a mage the POW and Wisdom")
-	_check.call(z.creatures.s.spd > f.spd, "a scout is quick")
-	var z5 := _zone("town", 1, _world(5))
-	_check.call(z5.creatures.f.hpMax > f.hpMax and z5.creatures.f.power > f.power, "levels add the class's fixed growth")
-	_check.call(m.techs == ["heal", "fire"] and z5.creatures.m.techs.has("raise") and not m.techs.has("raise"),
-		"techniques are learned at set levels")
-	Items.add(f.sheet, "blade")
-	Zone.request(z, "f", {"type": "equip", "item": "blade"})
-	_check.call(int(f.power) == int(Growth.stats(f.sheet).power) + 4, "a weapon adds Power")
-
-
-func _support_techniques() -> void:
-	var z := _zone("town")
-	z.creatures.f.hp = 5
-	_place(z, "m", z.creatures.f.pos + Vector2(1, 0))
-	Zone.request(z, "m", {"type": "technique", "tech": "heal"})
-	var ev := _ticks(z, 40)
-	_check.call(_has(ev, "healed", {"id": "f"}) and z.creatures.f.hp > 5, "Heal finds the most hurt friend")
-	z = _zone("town", 1, _world(4))
-	Zone._damage(z, z.creatures.s, 999, "x")
-	_place(z, "m", z.creatures.s.pos + Vector2(1, 0))
-	Zone.request(z, "m", {"type": "technique", "tech": "raise"})
-	ev = _ticks(z, 50)
-	_check.call(_has(ev, "revived", {"id": "s"}) and z.creatures.s.state == "idle", "Raise gets a fallen friend up")
-
-
-func _area_techniques_ripple() -> void:
-	var z := _zone("hills", 1, _world(5))
-	var a: Dictionary = z.creatures.bones1
-	var b := Zone._monster("extra", "minion", a.pos + Vector2(2, 0))
-	z.creatures.extra = b
-	a.mode = "fight"
-	b.mode = "fight"
-	_place(z, "f", a.pos + Vector2(0, 1.5))
-	_ticks(z, 1)
-	Zone.request(z, "f", {"type": "technique", "tech": "sweep"})
-	var ev := _ticks(z, 28)
-	var landed := _has(ev, "hit", {"id": "bones1", "by": "f"})
-	_check.call(not landed or _has(ev, "hit", {"id": "extra", "by": "f"}), "an area technique hits every foe near its target")
-
-
-func _statuses() -> void:
-	# Poison bites on its beat and wears off.
-	var z := _zone("town")
-	var f: Dictionary = z.creatures.f
-	var ev := Zone._add_status(z, f, "poison")
-	_check.call(_has(ev, "status", {"id": "f", "status": "poison"}), "a status takes hold")
-	var hp0: int = f.hp
-	ev = _ticks(z, 60)
-	_check.call(f.hp < hp0 and _has(ev, "hit", {"by": "poison"}), "poison bites")
-	ev = _ticks(z, int(WorldDef.STATUSES.poison.dur))
-	_check.call(_has(ev, "recovered", {"id": "f", "status": "poison"}) and not Zone.has(f, "poison"), "statuses wear off")
-	# Sleep: no turns until a blow wakes you.
-	Zone._add_status(z, f, "sleep")
-	_check.call(not Zone.can_act(f) and Zone.move_speed(f) == 0.0, "asleep, you can't act or move")
-	ev = Zone._damage(z, f, 1, "x")
-	_check.call(_has(ev, "recovered", {"status": "sleep"}) and not Zone.held(f), "a blow wakes a sleeper")
-	f.state = "idle"
-	# Silence stops techniques; a ward keeps a status off; an antidote cures.
-	Zone._add_status(z, f, "silence")
-	ev = Zone.request(z, "f", {"type": "technique", "tech": "double"})
-	_check.call(_has(ev, "rejected"), "silenced, no techniques")
-	Items.add(f.sheet, "ward")
-	Zone.request(z, "f", {"type": "equip", "item": "ward"})
-	ev = Zone._add_status(z, f, "poison")
-	_check.call(_has(ev, "warded") and not Zone.has(f, "poison"), "a ward keeps poison off")
-	var s: Dictionary = z.creatures.s
-	Zone._add_status(z, s, "poison")
-	Items.add(s.sheet, "antidote")
-	Zone.request(z, "s", {"type": "use_item", "item": "antidote", "target": "s"})
-	_check.call(not Zone.has(s, "poison"), "an antidote cures poison")
-
-
 func _falling_and_getting_up() -> void:
 	var z := _zone("hills", 1, _world(3))
 	_calm(z)
 	var s: Dictionary = z.creatures.s
-	var ev := Zone._damage(z, s, 999, "bones1", false)
-	_check.call(_has(ev, "downed", {"id": "s"}) and s.state == "downed", "0 Life and you fall")
+	s.state = "downed"
+	s.hp = 0
 	_place(z, "s", Vector2(10, -10))
 	_place(z, "f", Vector2(10.5, -10))
-	var exp0 := Growth.exp_of(s.sheet)
-	ev = Zone.request(z, "f", {"type": "interact", "target": "s"})
+	var ev := Zone.request(z, "f", {"type": "interact", "target": "s"})
 	_check.call(_has(ev, "acting", {"kind": "revive"}), "standing beside a fallen friend starts a hand up")
 	ev = _ticks(z, Zone.REVIVE_TICKS)
-	_check.call(_has(ev, "revived", {"id": "s"}) and Growth.exp_of(s.sheet) < exp0, "a hand up costs the fallen some Exp")
-	Zone._damage(z, s, 999, "x")
-	Items.add(z.creatures.f.sheet, "revivestone")
-	ev = Zone.request(z, "f", {"type": "use_item", "item": "revivestone", "target": "s"})
-	_check.call(_has(ev, "revived", {"id": "s"}) and s.hp == int(s.hpMax * 0.5), "a revive stone gets them up at half Life")
-
-
-func _obstacles_are_cleared_by_hitting() -> void:
-	var z := _zone("road")
-	_calm(z)
-	var at: Vector2 = z.creatures.thicket.pos
-	_place(z, "f", at + Vector2(0, 1.5))
-	var it := Zone.interactable(z, z.creatures.f)
-	_check.call(it.id == "thicket" and not it.ok, "an obstacle isn't used with E")
-	var ev := Zone.request(z, "f", {"type": "attack"})
-	ev.append_array(_ticks(z, Zone.ATTACK_DUR))
-	_check.call(_has(ev, "hit", {"id": "thicket"}), "attacking it chips away at it")
-	ev = Zone._damage(z, z.creatures.thicket, 999, "f", false)
-	_check.call(_has(ev, "cleared") and WorldState.flag(z.world, "thicketCut"), "until it's cleared")
-	z = _open(z.world, "road", 2)
-	_check.call(not z.creatures.has("thicket"), "and it stays cleared when you come back")
+	_check.call(_has(ev, "revived", {"id": "s"}) and s.state == "idle", "and they're back on their feet")
 
 
 func _the_gatekeeper_listens_to_the_story() -> void:
@@ -287,33 +157,17 @@ func _resting_and_hiring() -> void:
 	_check.call(_has(ev, "dismissed") and Zone.mine(z, "host").size() == 1, "a hireling can be dismissed")
 	ev = Zone.request(z, "hero", {"type": "dismiss"})
 	_check.call(_has(ev, "rejected"), "but not your own character")
-	me.hp = 3
-	me.pow = 0
-	Zone._add_status(z, me, "poison")
 	_place(z, "hero", z.creatures.healer.pos + Vector2(0, 1.2))
 	ev = Zone.request(z, "hero", {"type": "interact", "target": "healer"})
-	_check.call(_has(ev, "rested") and me.hp == me.hpMax and me.pow == me.powMax and me.status.is_empty(),
-		"resting at the healer restores everything")
-
-
-func _beaten_monsters_return_with_the_zone() -> void:
-	var z := _zone("hills")
-	var sk: Dictionary = z.creatures.bones1
-	sk.mode = "fight"
-	_place(z, "f", sk.pos + Vector2(0, 3))
-	var ev := Zone._damage(z, sk, 200, "f", false)
-	_check.call(_has(ev, "flee", {"how": "collapse"}), "a beaten skeleton collapses")
-	_check.call(_has(ev, "purse", {"owner": "host"}), "and drops coin for the party")
-	ev = _ticks(z, 60)
-	_check.call(_has(ev, "gone"), "and lies still")
-	_check.call(_open(z.world, "hills", 2).creatures.has("bones1"), "when the zone opens again, it's back")
+	_check.call(_has(ev, "rested"), "you can rest at the healer")
 
 
 func _wipe_sends_you_home_poorer() -> void:
 	var z := _zone("hills")
 	var bol0 := WorldState.bol(z.world, "host")
 	for id in z.order:
-		Zone._damage(z, z.creatures[id], 999, "bones1", false)
+		z.creatures[id].state = "downed"
+		z.creatures[id].hp = 0
 	var ev := _ticks(z, 1)
 	_check.call(_has(ev, "wiped"), "a fallen party is a wipe")
 	_check.call(Zone.standing_party(z).size() == 3, "everyone gets back up")
@@ -377,8 +231,9 @@ func _watchers_keep_their_distance() -> void:
 	var keep := float(WorldDef.MONSTERS.caller.keep)
 	_check.call(mob.mode == "watch" and d > keep - 1.5, "a watcher backs off to its distance (%.1f)" % d)
 	_check.call(mob.facing.dot((z.creatures.f.pos - mob.pos).normalized()) > 0.9, "and keeps its eyes on you")
-	var ev := Zone._damage(z, mob, 5, "f")
-	_check.call(_has(ev, "aggro", {"id": "mob", "why": "hurt"}) and mob.mode == "fight", "hit it and it fights")
+	_place(z, "f", mob.pos + Vector2(1.0, 0))
+	var ev := _ticks(z, 2)
+	_check.call(_has(ev, "aggro", {"id": "mob", "why": "cornered"}) and _has(ev, "bonk", {"by": "mob"}), "get right up close and it bonks you")
 
 
 func _runners_run() -> void:
@@ -396,12 +251,12 @@ func _allies_answer_a_call() -> void:
 	var z := _arena("minion")
 	z.creatures.pal = Zone._monster("pal", "caller", Vector2(-4, -10))
 	z.creatures.far = Zone._monster("far", "minion", Vector2(10, -16))
-	var ev := Zone._damage(z, z.creatures.mob, 3, "f")
-	_check.call(_has(ev, "callAllies", {"id": "mob"}) and z.creatures.pal.mode == "fight", "a monster in a fight calls its allies in")
+	var ev := Zone._wake(z, z.creatures.mob, "noticed")
+	_check.call(_has(ev, "callAllies", {"id": "mob"}) and z.creatures.pal.mode == "fight", "a monster that starts hunting calls its allies in")
 	_check.call(z.creatures.far.mode != "fight", "only the ones within earshot")
 	var lurk := _arena("skeleton")
 	lurk.creatures.pal = Zone._monster("pal", "minion", Vector2(-8, -10))
-	ev = Zone._damage(lurk, lurk.creatures.mob, 3, "f")
+	ev = Zone._wake(lurk, lurk.creatures.mob, "noticed")
 	_check.call(not _has(ev, "callAllies") and lurk.creatures.pal.mode != "fight", "some monsters fight alone")
 
 

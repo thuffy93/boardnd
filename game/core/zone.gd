@@ -140,7 +140,6 @@ static func enter(z: Dictionary, sheets: Array, owner: String, at: Variant = nul
 static func leave(z: Dictionary, owner: String) -> Array:
 	var out := sheets(z, owner)
 	for id in mine(z, owner):
-		_unbind(z, z.creatures[id])
 		for m in z.creatures.values():
 			if m.kind == "monster":
 				m.met.erase(id)
@@ -192,10 +191,10 @@ static func _monster(id: String, type: String, pos: Vector2) -> Dictionary:
 	var st: Dictionary = WorldDef.MONSTERS[type]
 	return {
 		"id": id, "kind": "monster", "type": type, "name": st.name, "pos": pos, "facing": Vector2(0, 1),
-		"hp": st.hpMax, "hpMax": st.hpMax, "def": st.def, "spd": st.spd, "speed": st.speed,
+		"speed": st.speed,
 		"state": "idle", "t": 0, "act": {}, "mode": st.get("move", "lurk"), "rest": st.get("move", "lurk"),
 		"home": pos, "status": {},
-		"target": "", "bound": [], "met": [], "idle": 0,
+		"target": "", "met": [], "idle": 0,
 	}
 
 
@@ -203,48 +202,13 @@ static func _quester_from_sheet(s: Dictionary) -> Dictionary:
 	var c := {
 		"id": s.id, "kind": "quester", "name": s.name, "sheet": s.duplicate(true),
 		"pos": Vector2.ZERO, "facing": Vector2(0, -1),
-		"speed": float(Growth.class_def(s).move),
-		"state": "idle", "t": 0, "act": {}, "status": s.get("status", {}).duplicate(),
-		"foe": "", "unbind": 0, "steady": false, "parry": "", "owner": "",
-		"rank": 0, "lent": [], "offer": "", "offer_until": 0,
+		"speed": float(WorldDef.CLASSES[s.get("class", "fighter")].move),
+		"state": "idle", "t": 0, "act": {}, "status": {}, "unbind": 0, "owner": "",
+		"rank": 0, "offer": "", "offer_until": 0,
+		"hpMax": WorldDef.LIFE, "hp": WorldDef.LIFE,  # up, or bonked flat: no health to manage
 	}
 	Items.bag(c.sheet)
-	Items.gear(c.sheet)
-	c.sheet.erase("status")
-	derive(c)
-	c.hp = clampi(int(s.get("hp", c.hpMax)), 1, int(c.hpMax))
-	c.pow = clampi(int(s.get("pow", c.powMax)), 0, int(c.powMax))
 	return c
-
-
-## Works out a character's numbers from their class, level and gear. Call
-## after a level or a change of gear; Life and POW rise with their maximums.
-static func derive(c: Dictionary) -> void:
-	var s: Dictionary = c.sheet
-	var st := Growth.stats(s)
-	var old_max: int = int(c.get("hpMax", 0))
-	var old_pow: int = int(c.get("powMax", 0))
-	var rank := int(c.get("rank", 0))
-	c.hpMax = int(round((int(st.life) + int(Items.bonus(s, "life"))) * (1.0 + WorldDef.CHAIN_LIFE * pow(rank, 0.6))))
-	c.powMax = int(round((int(st.pow) + int(Items.bonus(s, "pow"))) * (1.0 + WorldDef.CHAIN_POW * rank)))
-	c.power = int(st.power) + int(Items.bonus(s, "power"))
-	c.wisdom = int(st.wisdom) + int(Items.bonus(s, "wisdom"))
-	c.spd = int(st.speed) + int(Items.bonus(s, "speed"))
-	c.def = int(Items.bonus(s, "def")) + int(c.spd) / 6
-	c.dmg = [maxi(1, int(round(c.power * 0.7))), maxi(2, int(round(c.power * 0.9)))]
-	c.level = Growth.level(s)
-	c.techs = Growth.techniques(s)
-	for t in c.get("lent", []):
-		if not c.techs.has(t):
-			c.techs.append(t)
-	if old_max > 0 and c.has("hp"):
-		c.hp = clampi(int(c.hp) + maxi(0, int(c.hpMax) - old_max), 1 if c.state != "downed" else 0, int(c.hpMax))
-	if old_pow > 0 and c.has("pow"):
-		c.pow = clampi(int(c.pow) + maxi(0, int(c.powMax) - old_pow), 0, int(c.powMax))
-
-
-static func parry_window(c: Dictionary) -> int:
-	return int(round(PARRY_WINDOW * (2 if c.steady else 1) * Items.bonus(c.sheet, "parry")))
 
 
 # ---------------------------------------------------------------- queries
@@ -262,22 +226,11 @@ static func max_hp(c: Dictionary) -> int:
 
 
 static func move_speed(c: Dictionary) -> float:
-	if has(c, "sleep") or has(c, "paralysis"):
-		return 0.0
 	return float(c.speed)
 
 
-## Asleep or paralysed: no turns at all.
-static func held(c: Dictionary) -> bool:
-	return has(c, "sleep") or has(c, "paralysis")
-
-
 static func can_act(c: Dictionary) -> bool:
-	return c.state == "idle" and not held(c)
-
-
-static func bound(c: Dictionary) -> bool:
-	return c.get("foe", "") != ""
+	return c.state == "idle"
 
 
 static func alive(c: Dictionary) -> bool:
@@ -287,18 +240,6 @@ static func alive(c: Dictionary) -> bool:
 ## Monsters that are awake and fighting.
 static func hostiles(z: Dictionary) -> Array:
 	return z.creatures.values().filter(func(c): return c.kind == "monster" and alive(c) and c.mode == "fight")
-
-
-## The technique a request means: the one named, else the first known.
-static func technique(c: Dictionary, id := "") -> Dictionary:
-	var techs: Array = c.get("techs", [])
-	if id == "" and not techs.is_empty():
-		id = techs[0]
-	if not techs.has(id):
-		return {}
-	var t: Dictionary = WorldDef.TECHNIQUES[id].duplicate(true)
-	t.id = id
-	return t
 
 
 static func dungeon(z: Dictionary) -> bool:
@@ -318,32 +259,6 @@ static func _nearest(from: Vector2, list: Array) -> Variant:
 			best = c
 			best_d = d
 	return best
-
-
-static func _roll(z: Dictionary, range_: Array) -> int:
-	var lo: int = range_[0]
-	var hi: int = range_[1]
-	return lo + Rng.next_int(z.rng, hi - lo + 1)
-
-
-static func _chance(z: Dictionary, p: float) -> bool:
-	return Rng.next_int(z.rng, 1000) < int(p * 1000)
-
-
-## Chance the monster answers someone who isn't its target (Homeland's curve).
-static func reply_chance(quester_spd: int, monster_spd: int) -> float:
-	var d := float(quester_spd - monster_spd)
-	var xs: Array = REPLY_XS
-	var ys: Array = REPLY_YS
-	var sit_out: float = ys[0]
-	if d >= xs[-1]:
-		sit_out = ys[-1]
-	elif d > xs[0]:
-		for i in range(xs.size() - 1):
-			if d >= xs[i] and d <= xs[i + 1]:
-				sit_out = lerpf(ys[i], ys[i + 1], (d - xs[i]) / (xs[i + 1] - xs[i]))
-				break
-	return 1.0 - sit_out
 
 
 ## Does any of this player's characters here carry `item`?
@@ -416,17 +331,13 @@ static func request(z: Dictionary, id: String, req: Dictionary) -> Array:
 		return []
 	match req.type:
 		"move":
-			# Homeland trusts the console with its own position. Bound
-			# characters may only shuffle within the fight.
+			# Homeland trusts the console with its own position.
 			var towed: bool = c.state == "downed" and _ahead(z, c) != null
-			if (c.state in ["downed", "act", "brace", "hurt"] or held(c)) and not towed:
+			if c.state in ["downed", "act"] and not towed:
 				return []
 			var p := Vector2(req.x, req.z)
-			if bound(c) and p.distance_to(z.creatures[c.foe].pos) > BIND_RANGE:
-				return []
 			var ahead = _ahead(z, c)
-			if ahead != null and not bound(c) and not bound(ahead) \
-					and p.distance_to(ahead.pos) > WorldDef.LINK_FOLLOW and p.distance_to(ahead.pos) > c.pos.distance_to(ahead.pos):
+			if ahead != null and p.distance_to(ahead.pos) > WorldDef.LINK_FOLLOW and p.distance_to(ahead.pos) > c.pos.distance_to(ahead.pos):
 				return []  # holding hands: you can't pull away from the one ahead
 			c.pos = p
 			if req.has("fx"):
@@ -434,51 +345,16 @@ static func request(z: Dictionary, id: String, req: Dictionary) -> Array:
 				if f.length() > 0.01:
 					c.facing = f.normalized()
 			return []
-		"attack":
-			return _attack(z, c)
-		"technique":
-			return _technique(z, c, String(req.get("tech", "")), String(req.get("target", "")))
-		"guard":
-			# One defend button: a parry while braced, otherwise steady yourself.
-			if c.state == "brace":
-				return _parry(z, c)
-			if can_act(c) and bound(c):
-				_start_act(c, {"kind": "steady", "dur": STEADY_DUR})
-				return [{"t": "steady", "id": id}]
-			return []
 		"link":
 			return _link(z, c, String(req.get("target", "")))
 		"unlink":
 			return _unlink(z, c)
-		"flee":
-			if not can_act(c) or not bound(c):
-				return []
-			_start_act(c, {"kind": "flee", "dur": FLEE_DUR})
-			return [{"t": "acting", "id": id, "kind": "flee", "dur": FLEE_DUR}]
 		"interact":
 			return _interact(z, c, req.target)
 		"talk":
 			return _talk(z, c, req.choice)
 		"travel":
 			return _travel(z, c)
-		"use_item":
-			return _use_item(z, c, String(req.get("item", "")), String(req.get("target", c.id)))
-		"equip":
-			return _equip(z, c, String(req.get("item", "")))
-		"unequip":
-			if bound(c) or not Items.unequip(c.sheet, String(req.get("slot", ""))):
-				return []
-			derive(c)
-			return [{"t": "equipped", "id": c.id, "slot": req.slot, "item": ""}]
-		"drop":
-			var item: String = req.get("item", "")
-			if Items.def(item).get("kind", "") == "valuable":
-				return [_no("Too precious to throw away.")]
-			if not Items.take(c.sheet, item):
-				return []
-			return [{"t": "dropped", "id": c.id, "item": item}]
-		"give":
-			return _give(z, c, String(req.get("item", "")), String(req.get("to", "")))
 		"dismiss":
 			return _dismiss(z, c)
 		"page", "skip":
@@ -486,50 +362,7 @@ static func request(z: Dictionary, id: String, req: Dictionary) -> Array:
 	return [_no("unknown request %s" % req.type)]
 
 
-# ---------------------------------------------------------------- items
-
-## Using an item. In a fight it's a turn like any other (Homeland's
-## UseItem state): it takes a moment, and the monster may answer it.
-static func _use_item(z: Dictionary, c: Dictionary, item: String, target_id: String) -> Array:
-	var it := Items.def(item)
-	if it.get("kind", "") != "use" or not Items.bag(c.sheet).has(item):
-		return []
-	if not can_act(c):
-		return []
-	var t = z.creatures.get(target_id)
-	var wants_down: bool = it.has("revive")
-	if t == null or t.kind != "quester" or (t.state == "downed") != wants_down or c.pos.distance_to(t.pos) > 4.0:
-		return [_no("Out of reach." if t == null or c.pos.distance_to(t.pos) > 4.0 else "That won't help them now.")]
-	if bound(c):
-		_start_act(c, {"kind": "item", "item": item, "target": target_id, "dur": ITEM_TICKS})
-		return [{"t": "acting", "id": c.id, "kind": "item", "item": item, "dur": ITEM_TICKS}]
-	return _item_effect(z, c, item, t)
-
-
-static func _item_effect(z: Dictionary, c: Dictionary, item: String, t: Dictionary) -> Array:
-	var it := Items.def(item)
-	if (t.state == "downed") != it.has("revive"):
-		return []
-	if not Items.take(c.sheet, item):
-		return []
-	var events: Array = [{"t": "itemUsed", "id": c.id, "item": item, "name": it.name, "target": t.id}]
-	if it.has("revive"):
-		events.append_array(_revive(t, float(it.revive), c.id))
-	if it.has("heal"):
-		events.append_array(_heal(t, int(it.heal), c.id))
-	if it.has("pow"):
-		t.pow = mini(int(t.powMax), int(t.pow) + int(it.pow))
-		events.append({"t": "powUp", "id": t.id, "amount": int(it.pow), "pow": t.pow})
-	for s in it.get("cure", []):
-		events.append_array(_cure(t, s))
-	return events
-
-
-static func _heal(t: Dictionary, amount: int, by: String) -> Array:
-	var got := mini(amount, max_hp(t) - int(t.hp))
-	t.hp = int(t.hp) + got
-	return [{"t": "healed", "id": t.id, "by": by, "amount": got, "hp": t.hp}]
-
+# ---------------------------------------------------------------- getting up
 
 static func _revive(t: Dictionary, frac: float, by: String) -> Array:
 	if t.state != "downed":
@@ -539,32 +372,6 @@ static func _revive(t: Dictionary, frac: float, by: String) -> Array:
 	t.status.clear()
 	t.safe_until = -1  # set by the zone tick: a moment's grace to get away
 	return [{"t": "revived", "id": t.id, "by": by, "hp": t.hp}]
-
-
-static func _equip(z: Dictionary, c: Dictionary, item: String) -> Array:
-	if bound(c):
-		return [_no("Not in the middle of a fight!")]
-	if not Items.equip(c.sheet, item):
-		return []
-	derive(c)
-	for s in Items.wards(c.sheet):
-		_cure(c, s)
-	return [{"t": "equipped", "id": c.id, "slot": Items.def(item).kind, "item": item, "name": Items.def(item).name}]
-
-
-## Handing something to another character nearby: yours, or another player's.
-static func _give(z: Dictionary, c: Dictionary, item: String, to: String) -> Array:
-	var t = z.creatures.get(to)
-	if t == null or t.kind != "quester" or t.id == c.id or c.pos.distance_to(t.pos) > GIVE_RANGE:
-		return [_no("Nobody close enough to take it.")]
-	if bound(c):
-		return [_no("Not in the middle of a fight!")]
-	if Items.bag(t.sheet).size() >= WorldDef.BAG_SIZE:
-		return [_no("%s can't carry any more." % t.name)]
-	if not Items.take(c.sheet, item):
-		return []
-	Items.add(t.sheet, item)
-	return [{"t": "gave", "id": c.id, "to": t.id, "item": item, "name": Items.def(item).name}]
 
 
 ## An item finds its way to `c`, or to whoever of theirs has room.
@@ -577,30 +384,6 @@ static func _receive_item(z: Dictionary, c: Dictionary, item: String) -> Array:
 	return [{"t": "bagFull", "id": c.id, "item": item, "name": Items.def(item).name}]
 
 
-## Exp for each of these characters.
-static func _award(z: Dictionary, qs: Array, amount: int, split := true) -> Array:
-	var events: Array = []
-	var each := Growth.share(amount, qs.size()) if split else amount
-	for q in qs:
-		var got := int(round(each * Items.bonus(q.sheet, "exp"))) if each > 0 else each
-		var evs := Growth.add_exp(q.sheet, q.id, got)
-		if evs.any(func(e): return e.t in ["level", "levelDown"]):
-			derive(q)
-		events.append_array(evs)
-	return events
-
-
-## Finishing an incident is worth Exp to the party that did it.
-static func _incident_exp(z: Dictionary, owner: String, events: Array) -> Array:
-	if owner == "":
-		return []
-	var out: Array = []
-	for e in events:
-		if e.t == "incident" and e.state == "done":
-			out.append_array(_award(z, mine(z, owner).map(func(id): return z.creatures[id]), WorldDef.INCIDENT_EXP, false))
-	return out
-
-
 static func _no(why: String) -> Dictionary:
 	return {"t": "rejected", "why": why}
 
@@ -609,91 +392,6 @@ static func _start_act(c: Dictionary, act: Dictionary) -> void:
 	c.state = "act"
 	c.t = 0
 	c.act = act
-
-
-# ---------------------------------------------------------------- fighting
-
-## Who an attack would land on: the foe if bound, else an obstacle in reach.
-static func _attack_target(z: Dictionary, c: Dictionary) -> Variant:
-	if bound(c):
-		return z.creatures[c.foe]
-	for t in z.creatures.values():
-		if t.has("thing") and t.thing.kind == "obstacle" and t.state != "gone" and c.pos.distance_to(t.pos) <= 2.8:
-			return t
-	return null
-
-
-static func _attack(z: Dictionary, c: Dictionary) -> Array:
-	# A press during a combo's beat window earns the bonus hit.
-	if c.state == "act" and c.act.has("beat") and not c.act.get("pressed", false):
-		c.act.pressed = true  # one try only: no mashing
-		var w: Array = c.act.beat
-		if c.t >= int(w[0]) and c.t <= int(w[1]):
-			c.act.hits.append(int(c.act.bonus_hit))
-			c.act.dur = maxi(int(c.act.dur), int(c.act.bonus_hit) + 6)
-			return [{"t": "beat", "id": c.id}]
-		return []
-	if not can_act(c):
-		return []
-	var target = _attack_target(z, c)
-	_start_act(c, {"kind": "attack", "dur": ATTACK_DUR, "hits": [ATTACK_HIT], "scale": 1.0,
-		"target": target.id if target != null else ""})
-	var events: Array = [{"t": "swing", "id": c.id, "hits": [ATTACK_HIT]}]
-	# Holding hands, a swing drains POW; with too little left it's free.
-	var cost := link_cost(c)
-	if cost > 0 and int(c.pow) >= cost:
-		c.pow = int(c.pow) - cost
-		events.append({"t": "linkCost", "id": c.id, "pow": cost})
-	return events
-
-
-## A technique, paid for in POW. Support techniques pick the ally that needs
-## them most unless the request names one.
-static func _technique(z: Dictionary, c: Dictionary, tech_id: String, target_id: String) -> Array:
-	if not can_act(c):
-		return []
-	var tech := technique(c, tech_id)
-	if tech.is_empty():
-		return [_no("%s doesn't know that." % c.name)]
-	if has(c, "silence"):
-		return [_no("%s is silenced!" % c.name)]
-	if int(c.pow) < int(tech.pow):
-		return [_no("%s needs %d POW." % [c.name, int(tech.pow)])]
-	var act: Dictionary = tech.duplicate(true)
-	act.kind = tech.id
-	if tech.has("heal_at") or tech.has("revive_at"):
-		var reviving: bool = tech.has("revive_at")
-		var picks: Array = z.order.map(func(i): return z.creatures[i]).filter(func(q):
-			return (q.state == "downed") == reviving and c.pos.distance_to(q.pos) <= SUPPORT_RANGE \
-				and (reviving or q.hp < max_hp(q)))
-		if target_id != "":
-			picks = picks.filter(func(q): return q.id == target_id)
-		if picks.is_empty():
-			return [_no("Nobody nearby needs that." if not reviving else "Nobody nearby has fallen.")]
-		picks.sort_custom(func(a, b): return float(a.hp) / a.hpMax < float(b.hp) / b.hpMax)
-		act.target = picks[0].id
-	else:
-		var target = _attack_target(z, c)
-		if target == null:
-			return [_no("Nothing to use %s on." % tech.name)]
-		act.target = target.id
-	c.pow = int(c.pow) - int(tech.pow)
-	_start_act(c, act)
-	return [{"t": "technique", "id": c.id, "tech": tech.id, "name": tech.name, "target": act.target,
-		"hits": act.get("hits", []), "beat": act.get("beat", []), "dur": act.dur, "pow": c.pow}]
-
-
-static func _parry(z: Dictionary, c: Dictionary) -> Array:
-	if c.parry != "":
-		return []
-	var m = z.creatures.get(c.foe)
-	if m == null or m.state != "attack" or m.act.target != c.id:
-		return []
-	var mv: Dictionary = stats(m).moves[m.act.move]
-	var remaining: int = int(mv.windup) - int(m.t)
-	var window := parry_window(c)
-	c.parry = "ok" if remaining >= 0 and remaining <= window else "early"
-	return []
 
 
 # ---------------------------------------------------------------- things
@@ -706,11 +404,9 @@ static func _interact(z: Dictionary, c: Dictionary, target_id: String) -> Array:
 	if it.get("id", "") != target_id:
 		return [_no("Too far away.")]
 	if target.kind == "quester":
-		# Helping someone up mid-fight is an action too, and can be answered.
+		# Helping someone up takes a moment.
 		_start_act(c, {"kind": "revive", "target": target_id, "dur": REVIVE_TICKS})
 		return [{"t": "acting", "id": c.id, "kind": "revive", "target": target_id, "dur": REVIVE_TICKS}]
-	if bound(c):
-		return [_no("Not in the middle of a fight!")]
 	if not it.ok:
 		return [_no(it.prompt)]
 	var t: Dictionary = target.thing
@@ -804,14 +500,9 @@ static func _ops(z: Dictionary, c: Dictionary, ops: Array) -> Array:
 	var story: Array = []
 	var scene_ops: Array = []
 	for op in ops:
-		if op.has("status"):
-			events.append_array(_add_status(z, c, op.status))
-		elif op.has("damage"):
-			events.append_array(_damage(z, c, int(op.damage), z.talking.get(c.owner, {}).get("npc", "")))
-		elif op.has("heal"):
+		if op.has("heal"):
 			for q in mine(z, c.owner).map(func(id): return z.creatures[id]):
 				events.append_array(_revive(q, 1.0, c.id))
-				events.append_array(_heal(q, max_hp(q), c.id))
 		elif op.has("fight"):
 			events.append_array(_turn_hostile(z, op.fight, c))
 		elif op.has("give"):
@@ -823,8 +514,6 @@ static func _ops(z: Dictionary, c: Dictionary, ops: Array) -> Array:
 					break
 		elif op.has("hire"):
 			events.append_array(_hire(z, c, op.hire))
-		elif op.has("exp"):
-			events.append_array(_award(z, [c], int(op.exp), false))
 		elif op.has("sell"):
 			var total := 0
 			for q in mine(z, c.owner).map(func(id): return z.creatures[id]):
@@ -842,7 +531,6 @@ static func _ops(z: Dictionary, c: Dictionary, ops: Array) -> Array:
 			story.append(op)
 	var told := WorldState.apply(z.world, story, c.get("owner", ""))
 	events.append_array(told)
-	events.append_array(_incident_exp(z, c.get("owner", ""), told))
 	events.append_array(_refresh(z))
 	for sc in scene_ops:
 		events.append_array(Scene.start(z, c.owner, sc, c.id))
@@ -861,10 +549,6 @@ static func _hire(z: Dictionary, c: Dictionary, cls: String) -> Array:
 		n += 1
 	var id := "%shire%d" % [prefix, n]
 	var s := WorldDef.new_character(id, "%s %d" % [WorldDef.CLASSES[cls].name, n], cls)
-	# Hirelings come at the hirer's level, more or less.
-	var lv := maxi(1, int(c.level) - 1)
-	s.exp = Growth.exp_for(s, lv)
-	s.level = lv
 	var q := _quester_from_sheet(s)
 	q.owner = c.owner
 	q.pos = c.pos + Vector2(1.2, 0.8)
@@ -875,7 +559,7 @@ static func _hire(z: Dictionary, c: Dictionary, cls: String) -> Array:
 
 ## A hireling leaves the party for good.
 static func _dismiss(z: Dictionary, c: Dictionary) -> Array:
-	if not String(c.id).get_file().begins_with("hire") or bound(c):
+	if not String(c.id).get_file().begins_with("hire"):
 		return [_no("%s can't leave now." % c.name)]
 	WorldState.unlink(z.world, c.id)
 	z.creatures.erase(c.id)
@@ -911,11 +595,6 @@ static func _refresh(z: Dictionary) -> Array:
 		if not WorldState.holds(v, t.get("if", {})):
 			if c.kind == "monster" and c.state == "flee":
 				continue
-			if c.kind == "monster":
-				for qid in c.bound.duplicate():
-					_unbind(z, z.creatures[qid])
-					if z.creatures[qid].state == "brace":
-						z.creatures[qid].state = "idle"
 			c.state = "gone"
 			events.append({"t": "vanish", "id": c.id, "kind": t.kind})
 	return events
@@ -928,10 +607,6 @@ static func _rest(z: Dictionary, owner: String, at: String) -> Array:
 	for id in mine(z, owner):
 		var c: Dictionary = z.creatures[id]
 		events.append_array(_revive(c, 1.0, at))
-		c.hp = max_hp(c)
-		c.pow = c.powMax
-		for s in c.status.keys():
-			events.append_array(_cure(c, s))
 	return events
 
 
@@ -939,8 +614,6 @@ static func _travel(z: Dictionary, c: Dictionary) -> Array:
 	var e := exit_at(z, c.pos)
 	if e.is_empty():
 		return []
-	if not hostiles(z).filter(func(m): return m.bound.size() > 0).is_empty():
-		return [_no("You can't leave in the middle of a fight!")]
 	var arrive: Variant = null
 	if e.get("arrive") != null:
 		arrive = _v2(e.arrive)
@@ -973,47 +646,6 @@ static func _leave(z: Dictionary, owner: String, to: String, arrive: Variant, ho
 
 # ---------------------------------------------------------------- statuses
 
-static func _add_status(z: Dictionary, c: Dictionary, status: String) -> Array:
-	if not c.has("status") or c.state in ["downed", "gone"]:
-		return []
-	if c.kind == "quester" and chain_wards(z, c).has(status):
-		return [{"t": "warded", "id": c.id, "status": status}]
-	var fresh: bool = not c.status.has(status)
-	c.status[status] = int(WorldDef.STATUSES[status].dur)
-	if status in ["sleep", "paralysis"] and c.state == "act":
-		c.state = "idle"
-		c.act = {}
-	if status in ["sleep", "paralysis"] and c.kind == "monster" and c.state == "attack":
-		# Put down mid-swing: the blow never lands.
-		var q = z.creatures.get(c.act.get("target", ""))
-		if q != null and q.state == "brace":
-			q.state = "idle"
-		c.state = "idle"
-		c.act = {}
-	return [{"t": "status", "id": c.id, "status": status, "name": WorldDef.STATUSES[status].name}] if fresh else []
-
-
-static func _cure(c: Dictionary, status: String) -> Array:
-	if not c.get("status", {}).has(status):
-		return []
-	c.status.erase(status)
-	return [{"t": "recovered", "id": c.id, "status": status}]
-
-
-## Statuses wear off; poison bites on its beat.
-static func _tick_status(z: Dictionary, c: Dictionary) -> Array:
-	var events: Array = []
-	for s in c.status.keys():
-		c.status[s] = int(c.status[s]) - 1
-		var def: Dictionary = WorldDef.STATUSES[s]
-		if s == "poison" and int(c.status[s]) % int(def.every) == 0 and int(c.get("hp", 0)) > 1:
-			c.hp = maxi(1, int(c.hp) - int(def.dmg))
-			events.append({"t": "hit", "id": c.id, "by": "poison", "amount": int(def.dmg), "crit": false, "guarded": false, "hp": c.hp})
-		if int(c.status[s]) <= 0:
-			events.append_array(_cure(c, s))
-	return events
-
-
 # ---------------------------------------------------------------- tick
 
 static func tick(z: Dictionary) -> Array:
@@ -1025,8 +657,6 @@ static func tick(z: Dictionary) -> Array:
 			"quester":
 				events.append_array(_tick_quester(z, c))
 			"monster":
-				if alive(c) and not c.status.is_empty():
-					events.append_array(_tick_status(z, c))
 				events.append_array(_tick_monster(z, c))
 			"object":
 				if c.thing.kind == "junk" and c.state != "gone":
@@ -1048,170 +678,33 @@ static func tick(z: Dictionary) -> Array:
 
 static func _tick_quester(z: Dictionary, c: Dictionary) -> Array:
 	var events: Array = []
-	if c.state == "downed":
+	if c.state != "act":
 		return events
-	if not c.status.is_empty():
-		events.append_array(_tick_status(z, c))
-	# POW comes back slowly out of a fight.
-	if not dungeon(z) and not bound(c) and int(c.pow) < int(c.powMax) and int(z.tick) % WorldDef.POW_REGEN_EVERY == 0:
-		c.pow = int(c.pow) + 1
-	match c.state:
-		"hurt":
-			c.t -= 1
-			if c.t <= 0:
-				c.state = "idle"
-		"act":
-			c.t += 1
-			var act: Dictionary = c.act
-			if act.has("hits") and act.hits.has(c.t):
-				events.append_array(_quester_hit(z, c, act.hits.find(c.t)))
-			if act.has("heal_at") and c.t == int(act.heal_at):
-				var t = z.creatures.get(act.target)
-				if t != null and t.state != "downed":
-					events.append_array(_heal(t, 10 + int(c.wisdom) * 2, c.id))
-			if act.has("revive_at") and c.t == int(act.revive_at):
-				var t = z.creatures.get(act.target)
-				if t != null:
-					events.append_array(_revive(t, 0.4, c.id))
-			if c.state == "act" and c.t >= int(act.dur):
-				c.state = "idle"
-				events.append_array(_finish_act(z, c))
-	return events
-
-
-## One hit of an attack or technique. A spell's damage comes from Wisdom
-## and always lands; a weapon's from Power, and Speed decides whether it
-## connects. An area technique ripples out to every foe near the target.
-static func _quester_hit(z: Dictionary, c: Dictionary, index: int) -> Array:
-	var act: Dictionary = c.act
-	var target = z.creatures.get(act.get("target", ""))
-	if target == null or target.state in ["gone", "flee"] or int(target.get("hp", 0)) <= 0:
-		return [{"t": "whiff", "id": c.id}] if index == 0 else []
-	if target.pos != c.pos:
-		c.facing = (target.pos - c.pos).normalized()
-	var base: Array = c.dmg
-	if act.get("spell", false):
-		base = [int(round(c.wisdom * 1.2)), int(round(c.wisdom * 1.5))]
-	var scale := float(act.get("scale", 1.0))
-	var dmg := maxi(1, int(round(_roll(z, base) * scale))) if scale > 0.0 else 0
-	if target.kind == "object":
-		return _damage(z, target, maxi(1, dmg), c.id)
-	# One hidden d20 decides whether a combo connects; later hits follow it.
-	if index == 0:
-		var d20 := Rng.next_int(z.rng, 20) + 1
-		var staggered: bool = target.state == "stagger" or held(target)
-		var aim := 3 + int(c.spd) / 4
-		act.landed = act.get("sure", false) or act.get("spell", false) or staggered \
-			or (d20 != 1 and d20 + aim >= 8 + int(target.def))
-		if act.landed and has(c, "blind") and not act.get("spell", false):
-			act.landed = not _chance(z, float(WorldDef.STATUSES.blind.miss))
-		act.crit = d20 == 20 and not act.get("spell", false)
-	if not act.get("landed", false):
-		return [{"t": "miss", "id": c.id, "target": target.id}] if index == 0 else []
-	var crit: bool = act.get("crit", false) and index == 0
-	var events: Array = []
-	var hit_list: Array = [target]
-	if act.has("area"):
-		for m in hostiles(z):
-			if m.id != target.id and m.pos.distance_to(target.pos) <= float(act.area):
-				hit_list.append(m)
-	for t in hit_list:
-		if dmg > 0:
-			events.append_array(_damage(z, t, dmg * (2 if crit else 1), c.id, crit))
-		elif t.kind == "monster" and t.mode != "fight":
-			events.append_array(_wake(z, t, "hurt"))
-		if act.has("status") and alive(t) and _chance(z, float(act.get("chance", 1.0))):
-			events.append_array(_add_status(z, t, act.status))
-		if act.has("stagger") and alive(t) and t.state == "idle":
-			t.state = "stagger"
-			t.t = 0
-			t.act = {"dur": int(act.stagger), "target": c.id}
+	c.t += 1
+	if c.t >= int(c.act.dur):
+		c.state = "idle"
+		events.append_array(_finish_act(z, c))
 	return events
 
 
 static func _finish_act(z: Dictionary, c: Dictionary) -> Array:
 	var act: Dictionary = c.act
-	var events: Array = []
 	match act.kind:
 		"revive":
-			# Homeland lets you get back up by paying Exp.
 			var t: Dictionary = z.creatures[act.target]
-			if t.state == "downed":
-				events.append_array(_revive(t, 0.4, c.id))
-				var lv := Growth.level(t.sheet)
-				var cost := (Growth.exp_for(t.sheet, lv + 1) - Growth.exp_for(t.sheet, lv)) / 10
-				if cost > 0:
-					events.append_array(_award(z, [t], -cost, false))
+			return _revive(t, 1.0, c.id)
 		"use":
 			var t: Dictionary = z.creatures[act.target]
 			var thing: Dictionary = t.thing
-			var events2: Array = []
+			var events: Array = []
 			if thing.has("text"):
-				events2.append({"t": "say", "id": t.id, "name": t.name, "text": thing.text})
+				events.append({"t": "say", "id": t.id, "name": t.name, "text": thing.text})
 			var ops: Array = thing.get("ops", []).duplicate()
 			if thing.has("scene"):
 				ops.append({"scene": thing.scene})
-			events2.append_array(_ops(z, c, ops))
-			return events2
-		"item":
-			var t = z.creatures.get(act.target)
-			if t != null:
-				events.append_array(_item_effect(z, c, act.item, t))
-		"steady":
-			c.steady = true
-		"flee":
-			if not bound(c):
-				return []
-			var m: Dictionary = z.creatures[c.foe]
-			var p := clampf(0.5 + 0.08 * (int(c.spd) - int(m.spd)), 0.15, 0.9)
-			if _chance(z, p):
-				var away: Vector2 = c.pos - m.pos
-				away = away.normalized() if away.length() > 0.1 else Vector2(0, 1)
-				_unbind(z, c)
-				c.unbind = int(z.tick) + FLEE_COOLDOWN
-				var to: Vector2 = c.pos + away * 4.0
-				return [{"t": "fled", "id": c.id, "x": to.x, "z": to.y}]
-			events.append({"t": "fleeFail", "id": c.id})
-			events.append_array(_respond(z, m, c, true))
+			events.append_array(_ops(z, c, ops))
 			return events
-	# The turn is over. Now the monster may answer.
-	if bound(c) and not act.get("no_reply", false):
-		events.append_array(_respond(z, z.creatures[c.foe], c, false))
-	return events
-
-
-## Homeland's response roll: does the monster answer this character's turn?
-static func _respond(z: Dictionary, m: Dictionary, c: Dictionary, forced: bool) -> Array:
-	if m.state != "idle" or c.state != "idle" or held(m):
-		return []
-	var answers: bool = forced or m.target == c.id or not m.met.has(c.id)
-	if not answers:
-		answers = _chance(z, reply_chance(int(c.spd), int(m.spd)))
-	if not m.met.has(c.id):
-		m.met.append(c.id)
-	if not answers:
-		return []
-	return _monster_start(z, m, c)
-
-
-static func _monster_start(z: Dictionary, m: Dictionary, c: Dictionary) -> Array:
-	var st: Dictionary = stats(m)
-	var pairs: Array = []
-	for k in st.moves:
-		pairs.append([k, int(st.moves[k].weight)])
-	var move: String = Rng.pick_weighted(z.rng, pairs)
-	m.target = c.id
-	m.state = "attack"
-	m.t = 0
-	m.idle = 0
-	m.act = {"move": move, "target": c.id}
-	if c.pos != m.pos:
-		m.facing = (c.pos - m.pos).normalized()
-	c.state = "brace"
-	c.parry = ""
-	var mv: Dictionary = st.moves[move]
-	return [{"t": "windup", "id": m.id, "move": move, "anim": mv.get("anim", ""), "target": c.id, "ticks": int(mv.windup),
-		"window": parry_window(c), "breaks_guard": mv.get("breaks_guard", false)}]
+	return []
 
 
 static func _clear_obstacle(z: Dictionary, t: Dictionary, how: String, owner := "") -> Array:
@@ -1225,117 +718,17 @@ static func _clear_obstacle(z: Dictionary, t: Dictionary, how: String, owner := 
 		ops.push_front({"set": t.thing.seen})
 	var told := WorldState.apply(z.world, ops, owner)
 	events.append_array(told)
-	events.append_array(_incident_exp(z, owner, told))
 	return events
 
 
-static func _unbind(z: Dictionary, c: Dictionary) -> void:
-	if not bound(c):
-		return
-	var m = z.creatures.get(c.foe)
-	if m != null and m.has("bound"):
-		m.bound.erase(c.id)
-		if m.target == c.id:
-			m.target = m.bound[0] if not m.bound.is_empty() else ""
-	c.foe = ""
-	c.steady = false
-
-
-## Applies damage from `by` to `c`, handling falls, defeat and obstacles.
-static func _damage(z: Dictionary, c: Dictionary, amount: int, by: String, crit := false, guarded := false) -> Array:
-	var events: Array = []
-	c.hp = maxi(0, int(c.hp) - amount)
-	events.append({"t": "hit", "id": c.id, "by": by, "amount": amount, "crit": crit, "guarded": guarded, "hp": c.hp})
-	# A blow wakes a sleeper.
-	if c.has("status") and amount > 0:
-		events.append_array(_cure(c, "sleep"))
-	match c.kind:
-		"quester":
-			var by_name: String = z.creatures[by].name if z.creatures.has(by) else "Something"
-			z.recap.append("%s hit %s for %d%s." % [by_name, c.name, amount, " (guarded)" if guarded else ""])
-			if c.hp <= 0:
-				z.recap.append("%s fell." % c.name)
-			if z.recap.size() > 8:
-				z.recap = z.recap.slice(z.recap.size() - 8)
-			if c.hp <= 0:
-				c.state = "downed"
-				c.act = {}
-				c.status.clear()
-				_unbind(z, c)
-				events.append({"t": "downed", "id": c.id})
-			elif not guarded and c.state == "idle":
-				c.state = "hurt"
-				c.t = FLINCH
-		"monster":
-			if c.mode != "fight" and c.state != "flee" and c.hp > 0:
-				events.append_array(_wake(z, c, "hurt"))
-			var st := stats(c)
-			if c.state != "flee" and c.hp <= int(c.hpMax * float(st.flee_at)):
-				c.state = "flee"
-				c.t = 0
-				c.mode = "flee"
-				c.status.clear()
-				for id in c.bound.duplicate():
-					var q: Dictionary = z.creatures[id]
-					_unbind(z, q)
-					if q.state == "brace":
-						q.state = "idle"
-				events.append({"t": "flee", "id": c.id, "how": st.beaten})
-				var winner = z.creatures.get(by)
-				var owner: String = winner.get("owner", "") if winner != null else ""
-				var told := WorldState.apply(z.world, st.get("defeat_ops", []), owner)
-				events.append_array(told)
-				events.append_array(_spoils(z, c, by, told))
-		"object":
-			if c.thing.kind == "obstacle" and c.hp <= 0:
-				var who: String = z.creatures[by].name if z.creatures.has(by) else "Someone"
-				var owner: String = z.creatures[by].get("owner", "") if z.creatures.has(by) else ""
-				events.append_array(_clear_obstacle(z, c, "%s %s" % [who, c.thing.hack_text], owner))
-	return events
-
-
-## A beaten foe: Exp for everyone who stood near the fight (split by the
-## square root of how many), the full coin drop for every player near
-## (Homeland's rule), and maybe something it dropped for whoever won.
-static func _spoils(z: Dictionary, m: Dictionary, by: String, told: Array) -> Array:
-	var st := stats(m)
-	var events: Array = []
-	var near: Array = standing_party(z).filter(func(q): return q.pos.distance_to(m.pos) <= 16.0)
-	events.append_array(_award(z, near, int(st.get("exp", 0))))
-	var coin: Array = st.get("coin", [0, 0])
-	if int(coin[1]) > 0:
-		var amount := _roll(z, coin)
-		var paid: Array = []
-		for q in near:
-			if not paid.has(q.owner):
-				paid.append(q.owner)
-				if dungeon(z):
-					events.append_array(WorldState.add_carried(z.world, q.owner, amount))
-				else:
-					events.append_array(WorldState.add_bol(z.world, q.owner, amount))
-	var winner = z.creatures.get(by)
-	if winner == null or winner.kind != "quester":
-		winner = _nearest(m.pos, near)
-	if winner != null:
-		events.append_array(_incident_exp(z, winner.owner, told))
-		var drops: Array = st.get("drops", [])
-		if not drops.is_empty():
-			var item: String = Rng.pick_weighted(z.rng, drops)
-			if item != "":
-				events.append_array(_receive_item(z, winner, item))
-	return events
-
-
-## How a monster behaves (Homeland's movement modes). Out of a fight each
+## How a monster behaves (Homeland's movement modes). Out of a hunt each
 ## monster keeps its own resting mode (WorldDef.MONSTERS `move`):
 ##   lurk:   dormant at home until someone comes within sight
 ##   wander: drifts about its home, and notices whoever comes within sight
-##   watch:  keeps its distance and tracks you; fights if you close in, if
-##           it's hurt, or if an ally calls
-##   run:    keeps away from you; fights only when caught
-## Once it's in a fight (mode "fight") it chases, binds whoever comes within
-## reach, and calls allies within its `call` radius. Lose it past its
-## `leash` and it gives up and walks home (mode "return").
+##   watch:  keeps its distance and tracks you; hunts if you close in
+##   run:    keeps away from you; hunts only when cornered
+## Hunting (mode "fight"), it chases and bonks whoever it touches. Lose it
+## past its `leash` and it gives up and walks home (mode "return").
 static func _tick_monster(z: Dictionary, m: Dictionary) -> Array:
 	var st: Dictionary = stats(m)
 	var events: Array = []
@@ -1348,25 +741,12 @@ static func _tick_monster(z: Dictionary, m: Dictionary) -> Array:
 				m.state = "gone"
 				events.append({"t": "gone", "id": m.id})
 			return events
-		"attack":
-			m.t += 1
-			var mv: Dictionary = st.moves[m.act.move]
-			if m.t == int(mv.windup):
-				events.append_array(_monster_hit(z, m, mv))
-			elif m.t >= int(mv.windup) + int(mv.recover):
-				m.state = "idle"
-				var q = z.creatures.get(m.act.target)
-				if q != null and q.state == "brace":
-					q.state = "idle"
-			return events
 		"stagger":
 			m.t += 1
 			if m.t >= int(m.act.dur):
 				m.state = "idle"
 			return events
 
-	if held(m):
-		return events
 	var party := standing_party(z)
 	var sight := float(st.get("aggro", 0.0))
 	var near = _nearest(m.pos, party)
@@ -1451,10 +831,12 @@ static func _grab_junk(z: Dictionary, j: Dictionary) -> Array:
 		if q.pos.distance_to(j.pos) <= GRAB_RANGE:
 			j.state = "gone"
 			var value := int(j.thing.value)
+			# A find becomes a numbered instance of this world; a spilled sack
+			# hands back the pieces that fell out of someone's haul.
+			var items: Array = j.thing.items if j.thing.has("items") else [Loot.stamp(z.world, j.thing, q.owner, z.map)]
 			var events: Array = [{"t": "vanish", "id": j.id, "kind": "junk"},
-				{"t": "grabbed", "id": q.id, "name": j.thing.name, "value": value}]
-			events.append_array(WorldState.add_carried(z.world, q.owner, value,
-				{"name": j.thing.name, "value": value, "fell": int(j.thing.get("fell", 0))}))
+				{"t": "grabbed", "id": q.id, "name": j.thing.name, "value": value, "rarity": int(j.thing.get("rarity", 0))}]
+			events.append_array(WorldState.add_carried(z.world, q.owner, value, items))
 			return events
 	return []
 
@@ -1471,14 +853,16 @@ static func _bonk(z: Dictionary, m: Dictionary, q: Dictionary) -> Array:
 	q.act = {}
 	q.status.clear()
 	events.append({"t": "downed", "id": q.id})
-	var spill := int(WorldState.carried(z.world, q.owner) * WorldDef.BONK_SPILL)
+	var sp := WorldState.spill(z.world, q.owner)
+	var spill := int(sp.amount)
 	if spill > 0:
-		events.append_array(WorldState.add_carried(z.world, q.owner, -spill))
+		var acct: Dictionary = z.world.accounts[q.owner]
+		events.append({"t": "purse", "owner": q.owner, "bol": int(acct.get("bol", 0)), "change": -spill, "carried": int(acct.dive)})
 		var n := 0
 		while z.creatures.has("spill%d" % n):
 			n += 1
 		var t := {"id": "spill%d" % n, "kind": "junk", "name": "%s's spilled loot" % q.name, "model": "decoration/props/sack.gltf",
-			"value": spill, "pos": [q.pos.x, q.pos.y], "spilled": true}
+			"value": spill, "pos": [q.pos.x, q.pos.y], "spilled": true, "items": sp.items}
 		var jc := _thing_creature(z.world, t)
 		jc.unbind = int(z.tick) + WorldDef.BONK_REST  # not grabbable the same instant
 		z.creatures[jc.id] = jc
@@ -1554,7 +938,7 @@ static func _wake(z: Dictionary, m: Dictionary, why: String) -> Array:
 		var called: Array = []
 		for o in z.creatures.values():
 			if o.kind == "monster" and o.id != m.id and alive(o) and o.mode != "fight" \
-					and not held(o) and o.pos.distance_to(m.pos) <= call:
+					and o.pos.distance_to(m.pos) <= call:
 				called.append(o.id)
 				events.append_array(_wake(z, o, "called"))
 		if not called.is_empty():
@@ -1597,53 +981,10 @@ static func _wander(z: Dictionary, m: Dictionary, st: Dictionary) -> void:
 		m.pause = 30 + Rng.next_int(z.rng, 60)
 
 
-static func _monster_hit(z: Dictionary, m: Dictionary, mv: Dictionary) -> Array:
-	var q = z.creatures.get(m.act.target)
-	if q == null or q.state != "brace":
-		return [{"t": "whiff", "id": m.id}]
-	var events: Array = []
-	var heavy: bool = mv.get("breaks_guard", false)
-	if q.parry == "ok":
-		# A clean parry: no damage, the monster reels, and you get a riposte.
-		q.steady = false
-		m.state = "stagger"
-		m.t = 0
-		m.act = {"dur": 45 if heavy else 30, "target": q.id}
-		events.append({"t": "parry", "id": q.id, "foe": m.id, "big": heavy})
-		events.append_array(_damage(z, m, int(q.dmg[0]) * (2 if heavy else 1), q.id))
-		if q.state == "brace":
-			q.state = "idle"
-		return events
-	var d20 := Rng.next_int(z.rng, 20) + 1
-	var blind := has(m, "blind") and _chance(z, float(WorldDef.STATUSES.blind.miss))
-	if blind or d20 + 5 < 10 + int(q.def):
-		q.steady = false
-		return [{"t": "miss", "id": m.id, "target": q.id}]
-	var amount := _roll(z, mv.dmg)
-	var guarded := false
-	if q.steady:
-		amount = int(ceil(amount * (0.5 if heavy else 0.25)))
-		guarded = true
-		if heavy:
-			events.append({"t": "guardBroken", "id": q.id})
-	elif q.parry == "early":
-		if heavy:
-			events.append({"t": "guardBroken", "id": q.id})
-		else:
-			amount = int(floor(amount * 0.5))
-			guarded = true
-	q.steady = false
-	events.append_array(_damage(z, q, amount, m.id, false, guarded))
-	if mv.has("status") and q.state != "downed" and not guarded and _chance(z, float(mv.get("chance", 1.0))):
-		events.append_array(_add_status(z, q, mv.status))
-	return events
-
-
 ## Everyone here has fallen: Homeland sends you home. Above ground going
-## home costs half your coin. Underground (the hybrid study's faint rule)
-## your banked coin is safe, but each player leaves their bag and the coin
-## they carried behind in a pack on this floor, and a rescue request goes
-## up. Gear stays on; valuables go to the lost-property keeper.
+## home costs half your coin. Underground your banked coin is safe, but each
+## player leaves their bag and what they carried behind in a pack on this
+## floor, and a rescue request goes up.
 static func _wipe(z: Dictionary) -> Array:
 	z.wiped_at = int(z.tick)  # nobody grabs anything on the way out
 	var events: Array = [{"t": "wiped", "map": z.map, "recap": z.recap.duplicate()}]
@@ -1653,7 +994,6 @@ static func _wipe(z: Dictionary) -> Array:
 			events.append_array(_leave_pack(z, o))
 	for id in z.order:
 		var c: Dictionary = z.creatures[id]
-		_unbind(z, c)
 		c.state = "idle"
 		c.status.clear()
 		c.hp = maxi(1, int(max_hp(c) * 0.5))
@@ -1783,28 +1123,15 @@ static func _reclaim(z: Dictionary, c: Dictionary) -> Array:
 	return events
 
 
-## A player's sheets as they stand now (level, gear, Life, POW, statuses).
+## A player's sheets as they stand now.
 static func sheets(z: Dictionary, owner: String) -> Array:
 	var out: Array = []
 	for id in mine(z, owner):
-		var c: Dictionary = z.creatures[id]
-		var s: Dictionary = c.sheet.duplicate(true)
-		s.hp = maxi(1, int(c.hp))
-		s.pow = int(c.pow)
-		s.status = c.status.duplicate()
-		out.append(s)
+		out.append(z.creatures[id].sheet.duplicate(true))
 	return out
 
 
 # ---------------------------------------------------------------- hand-holding
-
-## The POW a plain attack costs while holding hands (0 when not).
-static func link_cost(c: Dictionary) -> int:
-	var rank := int(c.get("rank", 0))
-	if rank <= 0:
-		return 0
-	return maxi(1, int(int(c.get("level", 1)) * (0.2 + 0.05 * rank)))
-
 
 ## This character's chain, as the members here in this zone (head first).
 static func chain_here(z: Dictionary, c: Dictionary) -> Array:
@@ -1843,22 +1170,13 @@ static func _chain_owners(z: Dictionary, c: Dictionary) -> Array:
 	return out
 
 
-## The statuses a chain keeps off: any member's wards protect them all.
-static func chain_wards(z: Dictionary, c: Dictionary) -> Array:
-	var out: Array = Items.wards(c.sheet)
-	for m in chain_here(z, c):
-		if m != c:
-			out.append_array(Items.wards(m.sheet))
-	return out
-
-
 ## Reaching out to someone. Your own characters take your hand at once;
 ## another player's must take it back (reach out to whoever offered).
 static func _link(z: Dictionary, c: Dictionary, target_id: String) -> Array:
 	var t = z.creatures.get(target_id)
 	if t == null or t.kind != "quester" or t == c:
 		return []
-	if c.state == "downed" or t.state == "downed" or bound(c) or bound(t):
+	if c.state == "downed" or t.state == "downed":
 		return [_no("Not now.")]
 	if c.pos.distance_to(t.pos) > WorldDef.LINK_RANGE:
 		return [_no("Too far away.")]
@@ -1898,25 +1216,11 @@ static func _restack(z: Dictionary) -> Array:
 	var events: Array = []
 	for id in z.order:
 		var c: Dictionary = z.creatures[id]
-		var ch := chain_here(z, c)
 		var rank := 0
-		var lent: Array = []
 		if c.state != "downed":
-			for m in ch:
-				if m != c and m.state != "downed":
-					rank += 1
-					var t: String = WorldDef.CLASSES.get(m.sheet.get("class", ""), {}).get("lends", "")
-					if t != "" and not lent.has(t):
-						lent.append(t)
-		if rank == int(c.rank) and lent == c.lent:
+			rank = chain_here(z, c).filter(func(m): return m != c and m.state != "downed").size()
+		if rank == int(c.rank):
 			continue
-		var life := float(c.hp) / maxf(1.0, float(c.hpMax))
-		var power := float(c.pow) / maxf(1.0, float(c.powMax))
 		c.rank = rank
-		c.lent = lent
-		var hp_was := int(c.hp)
-		derive(c)
-		c.pow = clampi(int(round(power * c.powMax)), 0, int(c.powMax))
-		c.hp = 0 if hp_was <= 0 else clampi(int(round(life * c.hpMax)), 1, int(c.hpMax))
-		events.append({"t": "rank", "id": id, "rank": rank, "hpMax": c.hpMax, "powMax": c.powMax})
+		events.append({"t": "rank", "id": id, "rank": rank})
 	return events

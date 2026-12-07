@@ -13,17 +13,14 @@ const ACT_LABELS := {"revive": "Helping up...", "use": "Working...", "flee": "Ba
 	"heal": "Healing...", "raise": "Raising...", "fire": "Casting...", "blaze": "Casting...", "lull": "Casting..."}
 ## Where each Quester stands in a fight, relative to the foe (party order).
 const FLOAT_RANGE := 40.0
-const FIGHT_SLOTS := [Vector2(0, 2.5), Vector2(2.0, 1.4), Vector2(-2.0, 1.4)]
 
 var hud: Hud
 var camera: FollowCamera
 var scenery: Scenery
 var walkers: Dictionary = {}  # quester id -> Walker
 var controlled := ""
-var engage := ""  # creature id the controlled Quester is closing in on to attack
 
 var _trail: Array[Vector3] = []
-var _parry_plan := {}  # quester id -> ticks-before-hit at which the AI presses guard (-1: never)
 var _busy := false  # travelling, waking, or the world has ended
 var _site: Dictionary = {}
 var _ai_cooldown := {}  # companion id -> seconds until its next request
@@ -162,7 +159,6 @@ func _enter_map() -> void:
 		w.global_position = Vector3(p.x, 0, p.y)
 		w.target = null
 		w.set_downed(z.creatures[id].state == "downed")
-	engage = ""
 	_exit_armed = false
 	camera.fight_zoom(false)
 	hud.set_place(z.def.name, Game.story)
@@ -186,22 +182,15 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if hud.stick and hud.stick.vector != Vector2.ZERO:
+		input = hud.stick.vector  # the on-screen stick (phones)
 	var dir := Vector3(input.x, 0, input.y)
 	if hud.panel_open() or _scene:
 		dir = Vector3.ZERO
 	_update_music(z, me)
 	if dir != Vector3.ZERO:
-		engage = ""
 		_ring_for = ""
-	_drive_engage(z, me)
 	_walk_to_ring(z, me)
-	# The fight ring is up for exactly as long as the fight.
-	if Zone.bound(me) and not _scene \
-			and not (hud.panel_open() and not hud.menus.is_open()):
-		commands.fight_ring()
-	elif not Zone.bound(me) and commands.fight_ring_open():
-		commands.close_fight_ring()
-	commands.update_fight_ring()
 
 	for id in walkers:
 		var w: Walker = walkers[id]
@@ -212,25 +201,18 @@ func _physics_process(delta: float) -> void:
 			_remote(delta, w, c)
 			continue
 		w.speed = Zone.move_speed(c)
-		w.locked = c.state in ["act", "brace", "hurt", "downed"]
+		w.locked = c.state in ["act", "downed"]
 		w.set_downed(c.state == "downed")
 		# Holding hands with someone ahead: walk after them (a fallen
 		# member is towed along).
 		var trailing := _follow_chain(z, w, c)
 		if trailing and c.state == "downed":
 			w.locked = false
-		w.set_guard(c.steady)
 		w.set_status(ACT_LABELS.get(c.act.get("kind", ""), "") if c.state == "act" else "")
 		if trailing:
 			w.step(delta, Vector3.ZERO)
 		elif id == controlled:
-			if Zone.bound(c):
-				_hold_fight_slot(z, w, c)
-				if Game.autoplay:
-					_fight_ai(delta, z, w, c)
-				w.step(delta, Vector3.ZERO)
-			else:
-				w.step(delta, dir)
+			w.step(delta, dir)
 		else:
 			_companion(delta, z, w, c)
 			w.step(delta, Vector3.ZERO)
@@ -253,7 +235,7 @@ func _physics_process(delta: float) -> void:
 	var in_exit := not Zone.exit_at(z, me.pos).is_empty()
 	if not in_exit:
 		_exit_armed = true
-	elif _exit_armed and not Zone.bound(me) and me.state == "idle":
+	elif _exit_armed and me.state == "idle":
 		Game.request(controlled, {"type": "travel"})
 	if Game.autoplay:
 		if _scene:
@@ -273,8 +255,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 			_scene_request({"type": "skip"})
 		return
-	if event.is_action_pressed("god") and Game.host != null:
-		hud.toggle_god()
+	if event.is_action_pressed("god"):
+		# A listen host is its own God. Anyone else asks the host for the
+		# seat (a dedicated server's God); the answer arrives as godRole.
+		if (Game.host != null and Game.host.god_cid == Game.LOCAL) or Game.client.god:
+			hud.toggle_god()
+		elif Game.client != null:
+			Game.client.god_do("claim")
 		return
 	if event.is_action_pressed("journal"):
 		hud.toggle_journal(Game.story)
@@ -313,7 +300,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if hit == null:
 		return
 	var p := Vector2(hit.x, hit.z)
-	engage = ""
 	_ring_for = ""
 	if tap:
 		# Tapping someone or something: walk up to it and open its ring.
@@ -351,13 +337,11 @@ func _walk_to_ring(z: Dictionary, me: Dictionary) -> void:
 	if _ring_for == "":
 		return
 	var t = z.creatures.get(_ring_for)
-	if t == null or t.get("state", "") == "gone" or Zone.bound(me) or hud.panel_open():
+	if t == null or t.get("state", "") == "gone" or hud.panel_open():
 		_ring_for = ""
 		return
 	var reach := Commands.FRIEND_REACH
-	if t.kind == "monster":
-		reach = Commands.FOE_REACH
-	elif t.has("thing"):
+	if t.has("thing"):
 		reach = float(t.thing.get("reach", Zone.INTERACT_RANGE)) + (0.5 if t.thing.kind == "obstacle" else 0.0)
 	elif t.state == "downed":
 		reach = Zone.INTERACT_RANGE
@@ -388,7 +372,7 @@ func _on_touch(action: String, pressed: bool) -> void:
 ## A chain member walks after the one ahead of it. True if it's trailing.
 func _follow_chain(z: Dictionary, w: Walker, c: Dictionary) -> bool:
 	var ahead = Zone._ahead(z, c)
-	if ahead == null or Zone.bound(c) or Zone.bound(ahead):
+	if ahead == null:
 		return false
 	var a: Vector3 = walkers[ahead.id].global_position if walkers.has(ahead.id) else Vector3(ahead.pos.x, 0, ahead.pos.y)
 	var to: Vector3 = a - w.global_position
@@ -450,7 +434,6 @@ func _remote(delta: float, w: Walker, c: Dictionary) -> void:
 	w.target = at if w.global_position.distance_to(at) > 0.1 else null
 	w.locked = false
 	w.set_downed(c.state == "downed")
-	w.set_guard(c.steady)
 	w.step(delta)
 	var f: Vector2 = v[1] if not v.is_empty() else c.facing
 	if w.target == null and f.length() > 0.1:
@@ -472,7 +455,6 @@ func _switch() -> void:
 
 func _set_controlled(id: String) -> void:
 	controlled = id
-	engage = ""
 	if camera:
 		camera.target = walkers[id]
 	_trail.clear()
@@ -480,31 +462,6 @@ func _set_controlled(id: String) -> void:
 		walkers[wid].set_controlled(wid == id)
 		walkers[wid].target = null
 	_refresh_ui()
-
-
-func _drive_engage(z: Dictionary, me: Dictionary) -> void:
-	if engage == "":
-		return
-	var t = z.creatures.get(engage)
-	if t == null or not Zone.alive(t):
-		engage = ""
-		return
-	var w: Walker = walkers[controlled]
-	if Zone.bound(me):
-		engage = ""  # in the fight now: from here on, every move is a turn
-		return
-	var to := Vector3(t.pos.x, 0, t.pos.y) - w.global_position
-	if t.kind == "monster":
-		w.target = Vector3(t.pos.x, 0, t.pos.y)
-		return
-	if to.length() > 2.2:
-		w.target = Vector3(t.pos.x, 0, t.pos.y)
-	else:
-		w.target = null
-		w.face(to)
-		if Zone.can_act(me):
-			Game.request(controlled, {"type": "move", "x": w.global_position.x, "z": w.global_position.z, "fx": w.facing.x, "fz": w.facing.z})
-			Game.request(controlled, {"type": "attack"})
 
 
 # ---------------------------------------------------------------- companions
@@ -516,33 +473,16 @@ func _companion(delta: float, z: Dictionary, w: Walker, c: Dictionary) -> void:
 		return
 	var here := Vector2(w.global_position.x, w.global_position.z)
 
-	# Help a friend up (mid-fight that's a turn too, and can be answered):
-	# by technique if it knows one and has the POW, else by hand.
-	if true:
-		for id in z.order:
-			var d: Dictionary = z.creatures[id]
-			if d.state != "downed" or id == c.id or here.distance_to(d.pos) > 12.0:
-				continue
-			var raise := Zone.technique(c, "raise")
-			if not raise.is_empty() and int(c.pow) >= int(raise.pow) and here.distance_to(d.pos) <= Zone.SUPPORT_RANGE:
-				if Zone.can_act(c) and _ai_cooldown[c.id] <= 0.0:
-					_ai_cooldown[c.id] = 0.5
-					Game.request(c.id, {"type": "technique", "tech": "raise", "target": id})
-				return
-			if here.distance_to(d.pos) > 1.3:
-				w.target = Vector3(d.pos.x, 0, d.pos.y)
-			elif Zone.can_act(c) and _ai_cooldown[c.id] <= 0.0:
-				_ai_cooldown[c.id] = 0.5
-				Game.request(c.id, {"type": "interact", "target": id})
-			return
-
-	if Zone.bound(c):
-		_hold_fight_slot(z, w, c)
-		_fight_ai(delta, z, w, c)
-		return
-	var foe = Zone._nearest(c.pos, Zone.hostiles(z))
-	if foe != null and here.distance_to(foe.pos) < 14.0 and int(c.unbind) <= int(z.tick):
-		w.target = Vector3(foe.pos.x, 0, foe.pos.y)
+	# Help a friend up.
+	for id in z.order:
+		var d: Dictionary = z.creatures[id]
+		if d.state != "downed" or id == c.id or here.distance_to(d.pos) > 12.0:
+			continue
+		if here.distance_to(d.pos) > 1.3:
+			w.target = Vector3(d.pos.x, 0, d.pos.y)
+		elif Zone.can_act(c) and _ai_cooldown[c.id] <= 0.0:
+			_ai_cooldown[c.id] = 0.5
+			Game.request(c.id, {"type": "interact", "target": id})
 		return
 
 	# Otherwise walk in the leader's footsteps.
@@ -550,81 +490,6 @@ func _companion(delta: float, z: Dictionary, w: Walker, c: Dictionary) -> void:
 	var idx: int = _trail.size() - 1 - slot * FOLLOW_SPACING
 	if idx >= 0:
 		w.target = _trail[idx]
-
-
-## Bound Questers step to their place around the foe and face it.
-func _hold_fight_slot(z: Dictionary, w: Walker, c: Dictionary) -> void:
-	var foe: Dictionary = z.creatures[c.foe]
-	var spot: Vector2 = foe.pos + FIGHT_SLOTS[z.order.find(c.id) % FIGHT_SLOTS.size()]
-	var here := Vector2(w.global_position.x, w.global_position.z)
-	w.target = Vector3(spot.x, 0, spot.y) if here.distance_to(spot) > 0.3 else null
-	if w.target == null:
-		w.face(Vector3(foe.pos.x - here.x, 0, foe.pos.y - here.y))
-
-
-## How a companion (or autoplay) fights: the same requests a player sends.
-func _fight_ai(_delta: float, z: Dictionary, _w: Walker, c: Dictionary) -> void:
-	var foe: Dictionary = z.creatures[c.foe]
-	if c.state == "brace":
-		var plan: int = _parry_plan.get(c.id, -1)
-		if plan >= 0 and foe.state == "attack" and foe.act.target == c.id:
-			var mv: Dictionary = Zone.stats(foe).moves[foe.act.move]
-			if int(mv.windup) - int(foe.t) <= plan:
-				_parry_plan[c.id] = -1
-				_fight_press(c.id, {"type": "guard"})
-		return
-	if c.state == "act" and c.act.has("beat") and not c.act.get("pressed", false):
-		if c.t >= int(c.act.beat[0]) + 2:
-			_fight_press(c.id, {"type": "attack"})
-		return
-	if not Zone.can_act(c) or _ai_cooldown.get(c.id, 0.0) > 0.0:
-		return
-	_ai_cooldown[c.id] = randf_range(0.5, 1.1)
-	var hurt_friend := Zone.standing_party(z).any(func(q): return float(q.hp) / q.hpMax < 0.5)
-	var heal := Zone.technique(c, "heal")
-	var attacks: Array = c.get("techs", []).filter(func(t):
-		var d: Dictionary = WorldDef.TECHNIQUES[t]
-		return not d.get("support", false) and int(c.pow) >= int(d.pow))
-	if not heal.is_empty() and int(c.pow) >= int(heal.pow) and hurt_friend:
-		_fight_press(c.id, {"type": "technique", "tech": "heal"})
-	elif not attacks.is_empty() and randf() < 0.4:
-		_fight_press(c.id, {"type": "technique", "tech": attacks[randi() % attacks.size()]})
-	elif float(c.hp) / c.hpMax < 0.3 and randf() < 0.5:
-		_fight_press(c.id, {"type": "guard"})
-	else:
-		_fight_press(c.id, {"type": "attack"})
-
-
-## The fight AI's "button press". For the character you control (autoplay),
-## it goes through the fight ring exactly as a player's would.
-func _fight_press(id: String, req: Dictionary) -> void:
-	if id != controlled or not commands.fight_ring_open() or hud.menus.top() != commands._fight_ring:
-		Game.request(id, req)
-		return
-	var ring: RingMenu = commands._fight_ring
-	if req.type == "technique":
-		ring.focus("techniques")
-		ring.menu_input("ok")
-		var sub = hud.menus.top()
-		if sub is RingMenu and sub != ring:
-			sub.focus(req.tech)
-			sub.menu_input("ok")
-			if hud.menus.top() == sub:
-				hud.menus.pop()
-		return
-	ring.focus(req.type)
-	ring.menu_input("ok")
-
-
-## When a blow winds up on an AI-driven Quester, decide when it will guard.
-func _plan_parry(id: String, window: int) -> void:
-	var r := randf()
-	if r < 0.6:
-		_parry_plan[id] = randi_range(1, maxi(1, window - 1))
-	elif r < 0.85:
-		_parry_plan[id] = window + 6  # too early: a block at best
-	else:
-		_parry_plan[id] = -1
 
 
 # ---------------------------------------------------------------- host events
@@ -643,88 +508,9 @@ func _on_events(evs: Array) -> void:
 				hud.toast(e.why)
 				if Game.autoplay:
 					print("  [rejected] ", e.why)
-			"swing":
-				Sound.sfx("swing", _volume_at(e.id))
-				if walkers.has(e.id):
-					walkers[e.id].play_swing(float(e.hits[0]) / Zone.TICK_RATE)
-			"technique":
-				_perform_technique(e)
-			"beat":
-				_float_text(e.id, "Combo!", UiKit.LIT)
-				var bw: Walker = walkers[e.id]
-				get_tree().create_timer(0.25).timeout.connect(func(): bw.play("1H_Melee_Attack_Chop", 0.2))
-			"steady":
-				_float_text(e.id, "Steady", Color("9fd3ff"))
-			"parry":
-				if e.id == controlled:
-					_teach("parry", 99)
-				walkers[e.id].hide_ring()
-				walkers[e.id].play("Block_Attack")
-				walkers[e.id].puppet.flash(UiKit.LIT, 0.3)
-				_float_text(e.id, "Parry!" if not e.big else "Great parry!", UiKit.LIT)
-				_puppet_do(e.foe, "Hit_B")
-				camera.shake(0.18 if e.big else 0.1, 0.3)
-			"bound":
-				if e.id == controlled:
-					camera.fight_zoom(true)
-					if _cut_in_for != e.foe:
-						_cut_in_for = e.foe
-						camera.cut_in()
-						if _teach("fight", 2):
-							hud.toast("In the fight: each move is a turn. Guard when the ring turns gold!")
-			"fled":
-				walkers[e.id].hide_ring()
-				walkers[e.id].target = Vector3(e.x, 0, e.z)
-				_float_text(e.id, "Got away!", Color("bdbdbd"))
-				if e.id == controlled:
-					camera.fight_zoom(false)
-			"fleeFail":
-				_float_text(e.id, "Can't get away!", UiKit.BAD)
-			"healed":
-				refresh = true
-				Sound.sfx("heal", _volume_at(e.id))
-				_float_text(e.id, "+%d" % e.amount, Color("7cc47f"))
-				if walkers.has(e.id):
-					walkers[e.id].puppet.flash(Color("7cc47f"), 0.5)
 			"acting":
 				if walkers.has(e.id):
 					walkers[e.id].play({"revive": "Interact", "use": "Interact", "flee": "Dodge_Backward"}.get(e.kind, "Interact"))
-			"hit":
-				refresh = true
-				Sound.sfx("guard" if e.guarded else ("crit" if e.crit else "hit"), _volume_at(e.id))
-				var c = z.creatures.get(e.id)
-				var foe_side: bool = c != null and c.kind != "quester"
-				_float_text(e.id, ("%d" % e.amount) + (" (guarded)" if e.guarded else "") + ("!" if e.crit else ""),
-					Color("bdbdbd") if e.guarded else (UiKit.LIT if foe_side else Color("cc4020")))
-				if walkers.has(e.id):
-					walkers[e.id].hide_ring()
-					if e.guarded:
-						walkers[e.id].play_block_hit()
-					else:
-						walkers[e.id].play_flinch()
-					if e.id == controlled and int(e.amount) >= 8:
-						camera.shake(0.15, 0.35)
-				elif c != null and c.kind == "monster" and _site.get(e.id) is Puppet:
-					_site[e.id].flash(Color("ffffff"), 0.18)
-					if c.state not in ["attack", "flee"]:
-						_puppet_do(e.id, "Hit_A")
-				elif _site.has(e.id):
-					_shake(_site[e.id])
-			"miss":
-				_float_text(e.target, "miss", Color("bdbdbd"))
-				if walkers.has(e.target):
-					walkers[e.target].hide_ring()
-			"whiff":
-				if not walkers.has(e.id):
-					_float_text(e.id, "whiff", Color("bdbdbd"))
-			"guardBroken":
-				_float_text(e.id, "Guard broken!", UiKit.BAD)
-			"windup":
-				_monster_windup(e)
-				if walkers.has(e.target) and Game.mine.has(e.target):
-					walkers[e.target].show_ring(float(e.ticks) / Zone.TICK_RATE, float(e.window) / Zone.TICK_RATE)
-				if Game.mine.has(e.target) and (e.target != controlled or Game.autoplay):
-					_plan_parry(e.target, int(e.window))
 			"aggro":
 				var p = _site.get(e.id)
 				if e.get("from", "lurk") == "lurk":
@@ -759,20 +545,6 @@ func _on_events(evs: Array) -> void:
 				_site[e.id].position = Vector3(foe.pos.x, 0, foe.pos.y)
 				hud.close_talk()
 				hud.banner("%s attacks!" % z.creatures[e.id].name, UiKit.BAD)
-			"flee":
-				var p = _site.get(e.id)
-				if p is Puppet:
-					if e.how == "collapse":
-						p.hold("Death_C_Pose" if p.anim.has_animation("Death_C_Pose") else "Death_A_Pose",
-							"Death_C_Skeletons" if p.anim.has_animation("Death_C_Skeletons") else "Death_A")
-						_eyes(e.id, 0.0)
-					else:
-						p.hold("Sit_Floor_Idle", "Sit_Floor_Down")
-				for id in walkers:
-					walkers[id].hide_ring()
-					if not walkers[id].downed:
-						walkers[id].play("Cheer")
-				camera.fight_zoom(false)
 			"gone":
 				var p = _site.get(e.id)
 				if is_instance_valid(p):
@@ -785,17 +557,21 @@ func _on_events(evs: Array) -> void:
 			"grabbed":
 				refresh = true
 				Sound.sfx("pickup", _volume_at(e.id))
-				var gold := int(e.value) >= 20
-				_float_text(e.id, "+%d  %s" % [int(e.value), e.name], Color("ffd84a") if gold else Color("bff3ff"))
-				if gold and e.id == controlled:
-					camera.shake(0.12, 0.3)
-					hud.banner("%s!" % e.name, Color("ffd84a"))
+				var rar := int(e.get("rarity", 0))
+				var col := Loot.color({"rarity": rar})
+				_float_text(e.id, "+%d  %s" % [int(e.value), e.name], col)
+				if rar >= 2 and Game.mine.has(e.id):
+					camera.shake(0.08 + 0.06 * rar, 0.3)
+					Sound.sfx("fanfare" if rar >= 3 else "chime")
+					hud.banner("%s!  %s" % [WorldDef.RARITIES[rar].name.to_upper(), e.name], col)
 			"bonk":
 				Sound.sfx("bonk", _volume_at(e.id))
 				_float_text(e.id, "BONK!", UiKit.BAD)
 				if walkers.has(e.id):
 					walkers[e.id].play_flinch()
-				_puppet_do(e.by, "1H_Melee_Attack_Chop")
+				var bonker = Game.zone.creatures.get(e.by)
+				if bonker != null and bonker.has("type"):
+					_puppet_do(e.by, WorldDef.MONSTERS[bonker.type].bonk_anim)
 				if Game.mine.has(e.id):
 					camera.shake(0.3, 0.45)
 			"miracle":
@@ -829,7 +605,7 @@ func _on_events(evs: Array) -> void:
 				hud.banner("%s is down!" % z.creatures[e.id].name, UiKit.BAD)
 				if e.id == controlled:
 					_switch()
-			"revived", "status", "recovered", "purse", "powUp", "lostItem":
+			"revived", "purse", "lostItem":
 				refresh = true
 			"collapseWave":
 				var cz: Dictionary = Game.zone
@@ -864,8 +640,6 @@ func _on_events(evs: Array) -> void:
 					_float_text(e.id, e.name, UiKit.BAD)
 				if e.t == "purse" and e.owner == Game.client.name:
 					_float_text(controlled, "%+d Bol" % e.change, Color("f2c14e"))
-			"warded":
-				_float_text(e.id, "Warded", Color("9fd3ff"))
 			"rested":
 				refresh = true
 				if e.owner == Game.client.name:
@@ -877,8 +651,6 @@ func _on_events(evs: Array) -> void:
 				if e.t == "linked" and Game.mine.has(controlled) and controlled in e.get("chain", []):
 					_teach("hands", 99)
 				_refresh_ui()
-			"linkCost":
-				pass  # shown by the POW bar; a float on every swing was clutter
 			"hired", "dismissed":
 				refresh = true
 			"dialogue":
@@ -900,7 +672,6 @@ func _on_events(evs: Array) -> void:
 					_scene_music = []
 					hud.menus.clear()
 					hud.close_talk()
-					engage = ""
 					if walkers.has(controlled):
 						walkers[controlled].target = null
 			"sceneEnd":
@@ -932,26 +703,12 @@ func _on_events(evs: Array) -> void:
 				_float_text(e.id, "+ " + e.name, Color("9fd3ff"))
 				if Game.mine.has(e.id):
 					Sound.jingle("item")
-					_auto_equip(e)
 			"bagFull":
 				_float_text(e.id, "Bag full!", UiKit.BAD)
-			"equipped", "itemUsed", "gave", "dropped":
+			"gave", "dropped":
 				refresh = true
 				if e.t == "itemUsed":
 					Sound.sfx("heal", _volume_at(e.id))
-			"exp":
-				refresh = true
-				if Game.mine.has(e.id) and int(e.amount) > 0:
-					_float_text(e.id, "+%d Exp" % int(e.amount), Color("f2c14e"))
-			"level":
-				refresh = true
-				if Game.mine.has(e.id):
-					hud.level_up(z.creatures[e.id].name if z.creatures.has(e.id) else e.id, int(e.level), e.gains, e.get("learned", []))
-				if walkers.has(e.id):
-					walkers[e.id].play("Cheer")
-					walkers[e.id].puppet.flash(UiKit.LIT, 0.6)
-			"levelDown":
-				refresh = true
 			"flag":
 				refresh = true
 				if e.flag == "altarLit" and e.on:
@@ -981,6 +738,13 @@ func _on_events(evs: Array) -> void:
 				print("[net] in %s as %s with %d creatures" % [Game.zone.map, Game.client.name, Game.zone.creatures.size()])
 				_busy = false
 				_enter_map()
+			"godRole":
+				if e.cast != "":
+					hud.god_cast_result(e.cast, e.why)
+				elif e.role:
+					hud.open_god()
+				elif e.why != "":
+					hud.toast(e.why)
 			"welcome":
 				hud.hide_title()
 			"refused":
@@ -1036,7 +800,9 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 	var n := func(id) -> String: return z.creatures[id].name if z.creatures.has(id) else str(id)
 	match e.t:
 		"grabbed":
-			return "%s grabs %s (+%d)." % [n.call(e.id), e.name, int(e.value)]
+			var rar := int(e.get("rarity", 0))
+			return "%s grabs [color=#%s]%s%s[/color] (+%d)." % [n.call(e.id), WorldDef.RARITIES[rar].color,
+				"" if rar == 0 else WorldDef.RARITIES[rar].name + " ", e.name, int(e.value)]
 		"bonk":
 			return "[color=#e07a5f]%s gets BONKED by %s![/color]" % [n.call(e.id), n.call(e.by)]
 		"spilled":
@@ -1078,8 +844,6 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			return "%s calls %d more to the fight!" % [n.call(e.id), e.ids.size()]
 		"giveUp":
 			return "%s gives up the chase." % n.call(e.id)
-		"flee":
-			return "%s is beaten." % n.call(e.id)
 		"cleared":
 			return e.how
 		"say":
@@ -1094,10 +858,6 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			return "%s uses %s%s." % [n.call(e.id), e.name, "" if e.target == e.id else " on " + n.call(e.target)]
 		"gave":
 			return "%s hands %s to %s." % [n.call(e.id), e.name, n.call(e.to)]
-		"level":
-			return "[b][color=#f2c14e]%s reaches level %d![/color][/b]" % [n.call(e.id), e.level]
-		"levelDown":
-			return "[color=#e07a5f]%s falls back to level %d.[/color]" % [n.call(e.id), e.level]
 		"looted":
 			return ""
 		"talkResult":
@@ -1106,8 +866,6 @@ func _narrate(e: Dictionary, z: Dictionary) -> String:
 			if WorldDef.MAPS[e.map].has("gen"):
 				return "[color=#e07a5f]Everyone has fallen... You wake in town. Your banked coin is safe.[/color]"
 			return "[color=#e07a5f]Everyone has fallen... You wake in town, and half your coin is gone.[/color]"
-		"recovered":
-			return "%s is no longer %s." % [n.call(e.id), String(WorldDef.STATUSES[e.status].name).to_lower()]
 		"lostItem":
 			return "%s hands over %s." % [n.call(e.id), e.name]
 		"learned":
@@ -1135,14 +893,6 @@ func _update_prompt(z: Dictionary, me: Dictionary) -> void:
 	var it := {}
 	if me.state == "downed":
 		text = "BONKED! A friend can help %s up (E next to them). Tab to switch." % me.name
-	elif me.state == "brace":
-		var foe: Dictionary = z.creatures[me.foe]
-		var heavy: bool = Zone.stats(foe).moves.get(foe.act.get("move", ""), {}).get("breaks_guard", false)
-		if _learning("parry", 3) or heavy:
-			text = "Guard when the ring at your feet turns gold!" + ("  It's a heavy blow!" if heavy else "")
-	elif Zone.bound(me):
-		if _learning("fight", 2):
-			text = "Choose from the ring: turn it, and confirm (E) or tap."
 	elif Zone._ahead(z, me) != null and _learning("hands", 2):
 		text = "Holding hands: %s leads. E next to them to let go." % Zone._ahead(z, me).name
 	else:
@@ -1224,10 +974,10 @@ func _update_music(z: Dictionary, me: Dictionary) -> void:
 		var q = z.creatures.get(id)
 		if q == null:
 			continue
-		if Zone.bound(q):
-			fighting = true
-			if float(q.hp) / float(q.hpMax) < 0.3:
-				danger = true
+		# Hunted: something's chasing close by.
+		for m in Zone.hostiles(z):
+			if m.pos.distance_to(q.pos) < 10.0:
+				fighting = true
 		if q.state == "downed":
 			danger = fighting or danger
 	if not _scene_music.is_empty() and not fighting:
@@ -1235,21 +985,6 @@ func _update_music(z: Dictionary, me: Dictionary) -> void:
 		return
 	var pick := Sound.slot_for(fighting, danger, false, z.map)
 	Sound.music(pick[0], pick[1])
-
-
-## Autoplay (and only autoplay) puts on gear it picks up, if it's better.
-func _auto_equip(e: Dictionary) -> void:
-	if not Game.autoplay or not Items.is_wearable(e.item):
-		return
-	var q = Game.zone.creatures.get(e.id)
-	if q == null or Zone.bound(q):
-		return
-	var gain := Items.change(q.sheet, e.item)
-	var score := 0.0
-	for k in gain:
-		score += gain[k]
-	if score > 0.0:
-		Game.request(e.id, {"type": "equip", "item": e.item})
 
 
 # ---------------------------------------------------------------- travel
@@ -1357,42 +1092,6 @@ func _eyes(id: String, energy: float) -> void:
 	var p = _site.get(id)
 	if p is Puppet and p.has_node("Eyes"):
 		create_tween().tween_property(p.get_node("Eyes"), "light_energy", energy, 0.6)
-
-
-## The foe's wind-up is the telegraph: its attack animation, timed to land
-## exactly on the hit frame. Heavy blows flash its eyes red.
-func _monster_windup(e: Dictionary) -> void:
-	var secs := float(e.ticks) / Zone.TICK_RATE
-	_puppet_do(e.id, e.anim, secs)
-	var p = _site.get(e.id)
-	if e.breaks_guard and p is Puppet and p.has_node("Eyes"):
-		var eyes: OmniLight3D = p.get_node("Eyes")
-		var t := create_tween()
-		t.tween_property(eyes, "light_color", Color("ff4040"), 0.15)
-		t.tween_interval(secs)
-		t.tween_property(eyes, "light_color", Color("7dffb0"), 0.3)
-
-
-func _perform_technique(e: Dictionary) -> void:
-	var w: Walker = walkers[e.id]
-	_float_text(e.id, e.name, Color("f2c14e"))
-	var first: float = float(e.hits[0]) / Zone.TICK_RATE if not e.hits.is_empty() else -1.0
-	match e.tech:
-		"double", "flurry":
-			w.play("1H_Melee_Attack_Slice_Diagonal", first)
-			get_tree().create_timer(float(e.hits[0] + 2) / Zone.TICK_RATE).timeout.connect(
-				func(): w.play("1H_Melee_Attack_Slice_Horizontal", float(e.hits[1] - e.hits[0] - 2) / Zone.TICK_RATE))
-		"venom", "breaker":
-			w.play("1H_Melee_Attack_Stab", first)
-		"sweep":
-			w.play("2H_Melee_Attack_Spin", first)
-		"heal", "raise":
-			w.play("Spellcast_Long")
-		_:
-			w.play("Spellcast_Shoot", first)
-	if not e.beat.is_empty() and e.id == controlled:
-		# The beat: hit attack again as the ring closes on you.
-		w.show_ring(float(e.beat[1]) / Zone.TICK_RATE, float(e.beat[1] - e.beat[0]) / Zone.TICK_RATE)
 
 
 func _vanish(e: Dictionary) -> void:
@@ -1919,8 +1618,6 @@ func _demo_cave(at: float) -> void:
 			h.world.accounts.host.dive = 12
 			for id in Zone.mine(z, "host"):
 				z.creatures[id].sheet.bag.append_array(["salve", "bread", "silver"])
-				z.creatures[id].hp = 4
-				h._route(to, Zone._damage(z, z.creatures[id], 6, "hunger"))
 			await get_tree().create_timer(6.0).timeout
 			print(hud.feed_text())
 
@@ -1972,7 +1669,7 @@ func _handle_dev_args() -> void:
 			var fights := Array(args).has("--shots-fights")
 			while true:
 				await get_tree().create_timer(every).timeout
-				if fights and not (Game.zone.has("creatures") and Game.zone.creatures.has(controlled) and Zone.bound(Game.zone.creatures[controlled])):
+				if fights and not (Game.zone.has("creatures") and Zone.hostiles(Game.zone).any(func(m): return Game.zone.creatures.has(controlled) and m.pos.distance_to(Game.zone.creatures[controlled].pos) < 8.0)):
 					continue
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("%s/%03d.png" % [dir, n])

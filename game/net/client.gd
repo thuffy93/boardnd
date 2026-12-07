@@ -15,6 +15,10 @@ var zone: Dictionary = {}  # the mirror
 var story: Dictionary = {}  # what the player knows of the world
 var pending: Dictionary = {}  # the next zone, held until the screen is dark
 var refused := ""
+var key := ""  # this account's key on this host (see Host._login)
+var god := false  # this player holds the God seat (Host.god_cid)
+var god_floors: Array = []
+var god_view: Dictionary = {}  # the floor God's eye is on, as the host last sent it
 var outbox: Array = []
 var waiting := {}  # quester id -> request id in flight
 var ping_ms := 0
@@ -29,9 +33,10 @@ var delay := 0.0
 var clock := 0.0  # our estimate of the host's tick, advanced every frame
 
 
-func login(player_name: String, sheets: Array = []) -> void:
+func login(player_name: String, sheets: Array = [], account_key := "") -> void:
 	name = player_name
-	outbox.append({"t": "login", "name": player_name, "sheets": sheets})
+	key = account_key
+	outbox.append({"t": "login", "name": player_name, "sheets": sheets, "key": account_key})
 
 
 func in_world() -> bool:
@@ -63,6 +68,14 @@ func request(id: String, req: Dictionary) -> bool:
 	return true
 
 
+## God's requests: claim or release the seat, say which floor the eye is
+## on (or close it), and cast.
+func god_do(what: String, extra := {}) -> void:
+	var m := {"t": "god", "do": what}
+	m.merge(extra)
+	outbox.append(m)
+
+
 func chat(text: String) -> void:
 	outbox.append({"t": "chat", "text": text})
 
@@ -80,7 +93,15 @@ func receive(msg: Dictionary) -> Array:
 			name = msg.name
 			mine = msg.ids
 			story = msg.world
+			key = String(msg.get("key", key))
 			return [{"t": "welcome"}]
+		"god":
+			god = bool(msg.get("role", false))
+			return [{"t": "godRole", "role": god, "why": String(msg.get("why", "")), "cast": String(msg.get("cast", ""))}]
+		"godView":
+			god_floors = msg.get("floors", [])
+			god_view = msg.get("view", {})
+			return []
 		"refused":
 			refused = msg.why
 			return [{"t": "refused", "why": msg.why}]

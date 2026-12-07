@@ -135,8 +135,6 @@ func _the_mill_step_by_step() -> void:
 	z.creatures.s.pos = z.creatures.logjam.pos + Vector2(4, 0)
 	ev = _ticks(z, 2)
 	_check.call(WorldState.flag(v, "weirSeen") and _has(ev, "step", {"incident": "mill"}), "finding the logjam is a step")
-	ev = Zone._damage(z, z.creatures.logjam, 999, "f")
-	_check.call(_has(ev, "cleared") and WorldState.flag(v, "jamCleared"), "breaking it up clears the stream")
 
 
 func _graves_by_talk_or_by_knife() -> void:
@@ -156,14 +154,6 @@ func _graves_by_talk_or_by_knife() -> void:
 	_check.call(WorldState.flag(v, "gravesDone") and _has(ev, "vanish", {"id": "bones1"}), "returning it lays the dead to rest")
 	_check.call(v.incidents.graves.state == "done", "Restless Graves is done")
 	_check.call(not _open(v, "hills", 3).creatures.has("bones1"), "for good")
-	# By knife: the thief fights, and drops it when beaten.
-	v = _world()
-	z = _open(v, "marsh", 1)
-	ev = _talk(z, "f", "thief", "fight")
-	_check.call(_has(ev, "hostile", {"id": "thief"}) and z.creatures.thief.kind == "monster", "picking a fight turns the thief into a foe")
-	_check.call(z.creatures.thief.mode == "fight", "and it's after you")
-	ev = Zone._damage(z, z.creatures.thief, 150, "f")
-	_check.call(_has(ev, "flee", {"how": "yield"}) and WorldState.flag(v, "hasLantern"), "beaten, the thief yields the lantern")
 
 
 func _resolving_moves_the_world_on() -> void:

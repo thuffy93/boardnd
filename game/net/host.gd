@@ -60,6 +60,9 @@ func disconnect_client(cid: int) -> void:
 		for id in ids:
 			WorldState.unlink(world, id)
 		_sync_world()
+	if god_cid == cid:
+		god_cid = -1  # the seat is free again
+	_god_watch.erase(cid)
 	clients.erase(cid)
 
 
@@ -71,7 +74,7 @@ func receive(cid: int, msg: Dictionary) -> void:
 		"login":
 			if cl.state != "none":
 				return
-			_login(cid, String(msg.get("name", "")).strip_edges().left(16), msg.get("sheets", []))
+			_login(cid, String(msg.get("name", "")).strip_edges().left(16), msg.get("sheets", []), String(msg.get("key", "")))
 		"req":
 			if cl.state != "in":
 				return
@@ -84,26 +87,55 @@ func receive(cid: int, msg: Dictionary) -> void:
 			var text := String(msg.get("text", "")).left(120)
 			if not ids.is_empty() and text != "":
 				_to_zone(cl.map, {"t": "ev", "evs": [{"t": "say", "id": ids[0], "name": z.creatures[ids[0]].name, "text": text, "chat": true}]})
+		"god":
+			if cl.state == "in":
+				_god_msg(cid, msg)
 		"ping":
 			_send(cid, {"t": "pong", "n": msg.get("n", 0)})
 		"bye":
 			disconnect_client(cid)
 
 
-func _login(cid: int, name: String, sheets: Array) -> void:
-	if name == "" or clients.values().any(func(c): return c.name == name and c.state == "in"):
-		_send(cid, {"t": "refused", "why": "That name is already in this world." if name != "" else "Pick a name."})
+const LOCAL_CID := 1  # the console running the host (Game.LOCAL)
+
+
+## Each guest account has a key, made when it's created and given only to
+## that player (`welcome`). Their console keeps it and sends it back on
+## login. Nobody else can take the name, and a player whose connection
+## dropped can come straight back even before the host notices the old
+## connection is gone: the right key replaces it (docs/WEB.md, reconnect).
+func _login(cid: int, name: String, sheets: Array, key := "") -> void:
+	# "host" is the hosting console's own account: a guest can't take it
+	# (on a dedicated server nobody can; its ids aren't prefixed).
+	if cid != LOCAL_CID and name.to_lower() == "host":
+		_send(cid, {"t": "refused", "why": "That name is taken. Pick another."})
+		return
+	if name == "":
+		_send(cid, {"t": "refused", "why": "Pick a name."})
 		return
 	var acct = world.accounts.get(name)
+	var keyed: bool = cid != LOCAL_CID and acct != null and String(acct.get("key", "")) != ""
+	if keyed and key != String(acct.key):
+		_send(cid, {"t": "refused", "why": "That name belongs to someone else in this world."})
+		return
+	for other in clients.keys():
+		if other != cid and clients[other].name == name and clients[other].state == "in":
+			if not keyed:
+				_send(cid, {"t": "refused", "why": "That name is already in this world."})
+				return
+			disconnect_client(other)  # their old connection, still hanging on
 	if acct == null:
 		if sheets.is_empty():
 			_send(cid, {"t": "refused", "why": "No character to bring."})
 			return
 		acct = WorldState.add_account(world, name, _own_ids(name, sheets))
+	if cid != LOCAL_CID and String(acct.get("key", "")) == "":
+		acct.key = Crypto.new().generate_random_bytes(16).hex_encode()
 	var cl: Dictionary = clients[cid]
 	cl.name = name
 	cl.state = "in"
-	_send(cid, {"t": "welcome", "name": name, "ids": acct.sheets.map(func(s): return s.id), "world": _world_lite()})
+	_send(cid, {"t": "welcome", "name": name, "ids": acct.sheets.map(func(s): return s.id), "world": _world_lite(),
+		"key": String(acct.get("key", ""))})
 	_enter_zone(cid, acct.map, Vector2(acct.x, acct.z), "arrive")
 
 
@@ -241,6 +273,59 @@ func _route(map: String, evs: Array) -> void:
 
 # ---------------------------------------------------------------- god mode
 
+## Who plays God: a client id, or -1 for nobody. A listen host is its own
+## God. On a dedicated server the God is the player named by `god_name`
+## (the server's --god flag; their account key guards the name), or, with
+## no name set, whoever claims the empty seat first (G). The seat frees up
+## when they log off.
+var god_cid := -1
+var god_name := ""
+var _god_watch := {}  # client id -> the floor its eye is on
+const GOD_VIEW_EVERY := 5  # host steps between views sent (6 a second)
+
+
+func _god_msg(cid: int, msg: Dictionary) -> void:
+	var cl: Dictionary = clients[cid]
+	match String(msg.get("do", "")):
+		"claim":
+			if god_cid == -1 and (god_name == "" or god_name == cl.name):
+				god_cid = cid
+			_send(cid, {"t": "god", "role": god_cid == cid,
+				"why": "" if god_cid == cid else "Someone else is God here." if god_cid != -1 else "This world's God is %s." % god_name})
+		"release":
+			if god_cid == cid:
+				god_cid = -1
+				_god_watch.erase(cid)
+				_send(cid, {"t": "god", "role": false, "why": ""})
+		"watch":
+			if god_cid == cid:
+				_god_watch[cid] = String(msg.get("map", ""))
+		"close":
+			_god_watch.erase(cid)
+		"cast":
+			if god_cid != cid:
+				return
+			var why := god_cast(String(msg.get("map", "")), String(msg.get("id", "")),
+				Vector2(float(msg.get("x", 0.0)), float(msg.get("z", 0.0))), String(msg.get("target", "")))
+			_send(cid, {"t": "god", "role": true, "cast": String(msg.get("id", "")), "why": why})
+
+
+## Sends each watching God the floor it's looking at.
+func _god_views() -> void:
+	if _god_watch.is_empty() or steps % GOD_VIEW_EVERY != 0:
+		return
+	var floors := god_floors()
+	for cid in _god_watch.keys():
+		if not clients.has(cid) or cid != god_cid:
+			_god_watch.erase(cid)
+			continue
+		var map: String = _god_watch[cid]
+		if not floors.has(map):
+			map = floors[0] if not floors.is_empty() else ""
+		var view := God.view(world, zones[map]) if map != "" else {"chaos": God.chaos(world)}
+		_send(cid, {"t": "godView", "floors": floors, "view": view})
+
+
 ## The host's own hand: a miracle cast into an occupied floor. Returns ""
 ## when it worked, or why it didn't.
 func god_cast(map: String, id: String, at := Vector2.ZERO, target := "") -> String:
@@ -288,6 +373,7 @@ func step() -> void:
 		else:
 			_deltas(map)
 	_sync_world()
+	_god_views()
 
 
 ## What a client may see of a creature.

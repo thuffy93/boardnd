@@ -33,10 +33,6 @@ var _ending: PanelContainer
 var balloon: Balloon
 var floats: FloatLayer
 var menus: MenuStack
-var _levelup: PanelContainer
-var _level_queue: Array = []
-var _level_wait := 0.0
-var _level_show := 0.0
 var _cards := {}
 var _roster := ""
 var _purse: Label
@@ -154,17 +150,6 @@ func _ready() -> void:
 	balloon = Balloon.new()
 	root.add_child(balloon)
 
-	_levelup = PanelContainer.new()
-	_levelup.add_theme_stylebox_override("panel", UiKit.panel_style(0.95))
-	# At the left edge, clear of the banners and of the fight in the middle
-	# of the screen (it used to sit right on top of it).
-	_levelup.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_levelup.offset_left = 16
-	_levelup.offset_right = 380
-	_levelup.offset_top = -120
-	_levelup.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_levelup.visible = false
-	root.add_child(_levelup)
 
 	_ending = PanelContainer.new()
 	_ending.add_theme_stylebox_override("panel", UiKit.panel_style(0.96))
@@ -222,7 +207,18 @@ func _side_panel(root: Control) -> PanelContainer:
 	return p
 
 
+## The walking stick on touch screens (null elsewhere).
+var stick: TouchStick
+
+
 func _build_touch_buttons(root: Control) -> void:
+	stick = TouchStick.new()
+	stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	stick.offset_left = 16
+	stick.offset_top = -16 - TouchStick.RADIUS * 3
+	stick.offset_right = 16 + TouchStick.RADIUS * 3
+	stick.offset_bottom = -16
+	root.add_child(stick)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -297,8 +293,7 @@ func fade(to_black: bool, seconds := 0.5) -> Signal:
 
 func set_place(text: String, v: Dictionary = {}) -> void:
 	_place.text = text
-	if not v.is_empty():
-		_day.text = "   Stage %d" % int(v.get("stage", 0))
+	_day.text = ""
 
 
 ## Homeland's area-name card: fade in, hold, fade out, only on arrival.
@@ -321,6 +316,16 @@ func toggle_god() -> void:
 		_god.hide()
 	_god.visible = not _god.visible
 	Sound.sfx("chime")
+
+
+func open_god() -> void:
+	if _god == null or not _god.visible:
+		toggle_god()
+
+
+func god_cast_result(id: String, why: String) -> void:
+	if _god != null:
+		_god.cast_result(id, why)
 
 
 func panel_open() -> bool:
@@ -352,26 +357,42 @@ func show_title(has_save: bool) -> void:
 	var classes: Array = WorldDef.CLASSES.keys()
 	var cls := UiKit.option(classes.map(func(k): return WorldDef.CLASSES[k].name), 0)
 	var pick := func() -> Dictionary: return {"class": classes[cls.selected]}
-	if has_save:
-		box.add_child(UiKit.button("Continue", func(): title_chosen.emit("continue", {})))
-	box.add_child(UiKit.label("A new world, starting as:", 15, UiKit.MUTED))
-	box.add_child(cls)
-	box.add_child(UiKit.button("New world", func(): title_chosen.emit("new", pick.call())))
-	box.add_child(UiKit.button("Host this world for friends", func(): title_chosen.emit("host", pick.call())))
-	box.add_child(UiKit.button("Options", func(): menus.push(OptionsMenu.new())))
-	box.add_child(UiKit.label("Join a friend's world", 18, UiKit.LIT))
-	var addr := LineEdit.new()
-	addr.text = "127.0.0.1"
-	addr.placeholder_text = "Address"
-	box.add_child(addr)
 	var nm := LineEdit.new()
-	nm.text = "Wren"
+	nm.text = Game.remembered_name()
 	nm.placeholder_text = "Your name"
 	nm.max_length = 16
-	box.add_child(nm)
-	box.add_child(UiKit.button("Join (as the class above)", func(): title_chosen.emit("join", {
-		"address": addr.text.strip_edges(), "name": nm.text.strip_edges(),
-		"class": classes[cls.selected]})))
+	var addr := LineEdit.new()
+	if Game.is_web():
+		# A browser can't host and starts online: the page's own server is
+		# the default (an empty address, see Game.ws_url). docs/WEB.md
+		box.add_child(UiKit.label("Your name, and who you are:", 15, UiKit.MUTED))
+		box.add_child(nm)
+		box.add_child(cls)
+		box.add_child(UiKit.button("Play online", func(): title_chosen.emit("join", {
+			"address": addr.text.strip_edges(), "name": nm.text.strip_edges(),
+			"class": classes[cls.selected]})))
+		box.add_child(UiKit.button("Play alone", func(): title_chosen.emit("new", pick.call())))
+		if has_save:
+			box.add_child(UiKit.button("Continue alone", func(): title_chosen.emit("continue", {})))
+		box.add_child(UiKit.button("Options", func(): menus.push(OptionsMenu.new())))
+		addr.placeholder_text = "Another server (optional)"
+		box.add_child(addr)
+	else:
+		if has_save:
+			box.add_child(UiKit.button("Continue", func(): title_chosen.emit("continue", {})))
+		box.add_child(UiKit.label("A new world, starting as:", 15, UiKit.MUTED))
+		box.add_child(cls)
+		box.add_child(UiKit.button("New world", func(): title_chosen.emit("new", pick.call())))
+		box.add_child(UiKit.button("Host this world for friends", func(): title_chosen.emit("host", pick.call())))
+		box.add_child(UiKit.button("Options", func(): menus.push(OptionsMenu.new())))
+		box.add_child(UiKit.label("Join a friend's world", 18, UiKit.LIT))
+		addr.text = "127.0.0.1"
+		addr.placeholder_text = "Address"
+		box.add_child(addr)
+		box.add_child(nm)
+		box.add_child(UiKit.button("Join (as the class above)", func(): title_chosen.emit("join", {
+			"address": addr.text.strip_edges(), "name": nm.text.strip_edges(),
+			"class": classes[cls.selected]})))
 	_root.add_child(_title)
 	_root.move_child(_title, _root.get_child_count() - 2)  # under the fader
 	_root.move_child(menus, _root.get_child_count() - 2)  # menus (options) above it
@@ -401,58 +422,6 @@ func clear_feed() -> void:
 ## Speech over the speaker's head, typed out a letter at a time.
 func say(speaker: String, text: String, node: Variant, how := "talk") -> void:
 	balloon.show_line(speaker, text, node, how)
-
-
-## Homeland's level-up window: gains that arrive close together (within 50
-## frames) are shown together; it closes itself after 90 frames.
-func level_up(who: String, level: int, gains: Dictionary, learned: Array = []) -> void:
-	_level_queue.append({"who": who, "level": level, "gains": gains, "learned": learned})
-	_level_wait = 50.0 / 30.0
-
-
-func level_window_open() -> bool:
-	return _levelup.visible or not _level_queue.is_empty()
-
-
-func _process(delta: float) -> void:
-	if not _level_queue.is_empty():
-		_level_wait -= delta
-		if _level_wait <= 0.0:
-			_show_levels()
-	if _levelup.visible:
-		_level_show -= delta
-		if _level_show <= 0.0:
-			_levelup.visible = false
-
-
-func _show_levels() -> void:
-	UiKit.clear(_levelup)
-	var box := VBoxContainer.new()
-	_levelup.add_child(box)
-	var best := {}
-	for l in _level_queue:
-		if not best.has(l.who) or l.level > best[l.who].level:
-			var prev: Dictionary = best.get(l.who, {"gains": {}, "learned": []})
-			var merged: Dictionary = prev.gains.duplicate()
-			for k in l.gains:
-				merged[k] = int(merged.get(k, 0)) + int(l.gains[k])
-			best[l.who] = {"level": l.level, "gains": merged, "learned": prev.learned + l.get("learned", [])}
-	for who in best:
-		var b: Dictionary = best[who]
-		box.add_child(UiKit.label("%s reached level %d!" % [who, b.level], 22, UiKit.LIT))
-		var names := {"life": "Life", "pow": "POW", "power": "Power", "speed": "Speed", "wisdom": "Wisdom"}
-		var parts: Array = []
-		for k in names:
-			if b.gains.has(k):
-				parts.append("%s +%d" % [names[k], b.gains[k]])
-		if not parts.is_empty():
-			box.add_child(UiKit.label("   " + ", ".join(parts), 16))
-		for t in b.learned:
-			box.add_child(UiKit.label("   Learned %s!" % t, 16, UiKit.LIT))
-	_level_queue.clear()
-	_levelup.visible = true
-	_level_show = 75.0 / 30.0
-	Sound.jingle("levelup")
 
 
 # ---------------------------------------------------------------- journal & board
@@ -576,48 +545,31 @@ func _make_card(lit: bool) -> Dictionary:
 		style.set_border_width_all(2)
 	card.add_theme_stylebox_override("panel", style)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.custom_minimum_size = Vector2(150, 0)
+	card.custom_minimum_size = Vector2(130, 0)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
+	box.add_theme_constant_override("separation", 2)
 	card.add_child(box)
 	var name := UiKit.label("", 17)
 	box.add_child(name)
-	var hp := Gauge.new()
-	hp.custom_minimum_size.y = 10
-	box.add_child(hp)
-	var xp := Gauge.new()
-	xp.grows = false
-	xp.color = UiKit.LIT
-	xp.low_at = -1.0
-	xp.custom_minimum_size.y = 4
-	box.add_child(xp)
-	var pow := Gauge.new()
-	pow.grows = false
-	pow.color = Color("7fa8ff")
-	pow.low_at = -1.0
-	pow.custom_minimum_size.y = 6
-	box.add_child(pow)
 	var info := UiKit.label("", 13, UiKit.MUTED)
 	box.add_child(info)
-	var status := UiKit.label("", 14, UiKit.BAD)
-	box.add_child(status)
-	return {"card": card, "name": name, "hp": hp, "xp": xp, "pow": pow, "info": info, "status": status}
+	return {"card": card, "name": name, "info": info}
 
 
+## A card: who it is, and whether they're up, bonked, or holding hands.
 func _update_card(k: Dictionary, c: Dictionary) -> void:
 	var downed: bool = c.state == "downed"
-	var s: Dictionary = c.sheet
-	k.name.text = "%s  Lv %d%s" % [c.name, Growth.level(s), "  (fallen!)" if downed else ""]
+	k.name.text = c.name
 	k.name.add_theme_color_override("font_color", UiKit.BAD if downed else UiKit.TEXT)
-	k.hp.set_values(float(c.hp), float(c.hpMax))
-	k.xp.set_values(Growth.progress(s), 1.0)
-	k.pow.set_values(float(c.get("pow", 0)), float(maxi(1, int(c.get("powMax", 1)))))
-	k.info.text = "Life %d/%d · POW %d/%d" % [int(c.hp), int(c.hpMax), int(c.get("pow", 0)), int(c.get("powMax", 0))]
+	var notes: Array = []
+	if downed:
+		notes.append("BONKED")
+	elif c.state == "act":
+		notes.append("busy...")
 	if int(c.get("rank", 0)) > 0:
-		k.info.text += " · ✋%d" % int(c.rank)
-	var notes: Array = c.get("status", {}).keys().map(func(x): return WorldDef.STATUSES[x].name)
-	k.status.text = ", ".join(notes)
-	k.status.visible = k.status.text != ""
+		notes.append("✋ %d" % int(c.rank))
+	k.info.text = " · ".join(notes) if not notes.is_empty() else "ready"
+	k.info.add_theme_color_override("font_color", UiKit.BAD if downed else UiKit.MUTED)
 
 
 # ---------------------------------------------------------------- talk

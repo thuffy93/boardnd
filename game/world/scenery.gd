@@ -969,9 +969,21 @@ func junk_node(c: Dictionary) -> Node3D:
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.5
 	ring.outer_radius = 0.6
-	var gold := float(t.value) >= 20.0
-	var r := mesh(ring, Vector3(0, 0.04, 0), World.glow(Color("ffd84a") if gold else Color("7fe0ff"), 2.2 if gold else 1.4), n)
+	# The ring shows its rarity; the rarer, the brighter (and a pillar of
+	# light for Unhinged and up, so it's seen across the room).
+	var rar := int(t.get("rarity", 2 if t.get("spilled", false) else 0))
+	var col := Loot.color({"rarity": rar}) if not t.get("spilled", false) else Color("ffd84a")
+	var r := mesh(ring, Vector3(0, 0.04, 0), World.glow(col, 1.2 + rar * 0.5), n)
 	r.scale = Vector3(1, 0.2, 1)
+	if rar >= 3:
+		var beam := CylinderMesh.new()
+		beam.top_radius = 0.18
+		beam.bottom_radius = 0.32
+		beam.height = 3.0
+		var bm := World.glow(col, 1.6)
+		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bm.albedo_color.a = 0.35
+		mesh(beam, Vector3(0, 1.5, 0), bm, n)
 	var tw := n.create_tween().set_loops()
 	tw.tween_property(spin, "rotation:y", TAU, 2.4).from(0.0)
 	var bob := n.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
